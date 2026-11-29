@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
+import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
+import { prisma } from "@/lib/prisma";
 import { createSessionToken, COOKIE_NAME, getRedirectUrlForRole, SessionUser, UserRole } from "@/lib/auth";
 
 export async function POST(request: Request) {
@@ -17,11 +19,73 @@ export async function POST(request: Request) {
       );
     }
 
+    // 1. Rechercher d'abord dans Supabase PostgreSQL via Prisma
+    let prismaUser: any = null;
+    try {
+      prismaUser = await prisma.user.findUnique({
+        where: { email: cleanEmail },
+        include: { establishment: true }
+      });
+    } catch (dbErr) {
+      console.warn("Prisma lookup failed, falling back to memory store:", dbErr);
+    }
+
     let user = db.getUserByEmail(cleanEmail);
 
-    // Si l'utilisateur n'existe pas encore, gestion de l'auto-provisioning pour un autre établissement
+    // Si trouvé dans Prisma mais absent du cache mémoire (ex: après redémarrage 24h)
+    if (prismaUser) {
+      const syncedUser = {
+        id: prismaUser.id,
+        tenantId: prismaUser.tenantId,
+        email: prismaUser.email,
+        passwordHash: prismaUser.passwordHash,
+        fullName: prismaUser.fullName,
+        phone: prismaUser.phone || undefined,
+        role: prismaUser.role as UserRole,
+        isActive: prismaUser.isActive,
+        createdAt: prismaUser.createdAt.toISOString()
+      };
+
+      if (!user) {
+        db.users.push(syncedUser);
+        user = syncedUser;
+      } else {
+        // Synchroniser le mot de passe et le rôle si mis à jour
+        user.passwordHash = prismaUser.passwordHash;
+        user.role = prismaUser.role as UserRole;
+        user.fullName = prismaUser.fullName;
+        if (prismaUser.phone) user.phone = prismaUser.phone;
+      }
+
+      if (prismaUser.establishment) {
+        const memEst = db.getEstablishment(prismaUser.establishment.id);
+        if (!memEst) {
+          db.establishments.push({
+            id: prismaUser.establishment.id,
+            code: prismaUser.establishment.code,
+            name: prismaUser.establishment.name,
+            address: prismaUser.establishment.address,
+            city: prismaUser.establishment.city,
+            country: prismaUser.establishment.country,
+            phone: prismaUser.establishment.phone,
+            email: prismaUser.establishment.email,
+            directorName: prismaUser.establishment.directorName,
+            status: prismaUser.establishment.status as any,
+            currency: prismaUser.establishment.currency,
+            timezone: prismaUser.establishment.timezone,
+            createdAt: prismaUser.establishment.createdAt.toISOString()
+          });
+        } else {
+          // Maintenir le numéro de téléphone réel de l'établissement
+          if (prismaUser.establishment.phone) {
+            memEst.phone = prismaUser.establishment.phone;
+          }
+        }
+      }
+    }
+
+    // Si l'utilisateur n'existe toujours pas, gestion de l'auto-provisioning pour un autre établissement
     if (!user) {
-      // Trouver ou créer l'établissement ciblé
       let est = null;
       if (establishmentId && establishmentId !== "OTHER") {
         est = db.getEstablishment(establishmentId);
@@ -30,7 +94,7 @@ export async function POST(request: Request) {
         est = db.getEstablishmentByName(establishmentName);
       }
 
-      // Si le nom d'établissement a été saisi et n'existe pas encore, le créer automatiquement
+      // Si le nom d'établissement a été saisi et n'existe pas encore, le créer
       if (!est && establishmentName && establishmentName.trim()) {
         const tenantId = `tenant-${Date.now()}`;
         const cleanPrefix = establishmentName.substring(0, 3).toUpperCase().replace(/[^A-Z]/g, "SCH") || "SCH";
@@ -53,6 +117,28 @@ export async function POST(request: Request) {
         };
         db.establishments.push(est);
 
+        // Sauvegarder aussi dans PostgreSQL
+        try {
+          await prisma.establishment.create({
+            data: {
+              id: est.id,
+              code: est.code,
+              name: est.name,
+              address: est.address,
+              city: est.city,
+              country: est.country,
+              phone: est.phone,
+              email: est.email,
+              directorName: est.directorName,
+              status: est.status,
+              currency: est.currency,
+              timezone: est.timezone
+            }
+          });
+        } catch (e) {
+          console.warn("Could not persist auto-provisioned establishment:", e);
+        }
+
         // Créer les classes de base pour cette école
         db.classes.push(
           { id: `cls-${Date.now()}-1`, tenantId, name: "CP1 A", level: "PRIMAIRE", capacity: 35, monthlyTuition: 85000 },
@@ -63,7 +149,6 @@ export async function POST(request: Request) {
         );
       }
 
-      // Si un établissement est trouvé ou créé, créer le compte pour ce directeur / comptable
       if (est) {
         let role: UserRole = "DIRECTOR";
         let fullName = "Directeur de l'Établissement";
@@ -79,11 +164,13 @@ export async function POST(request: Request) {
           fullName = "Parent d'Élève";
         }
 
+        const hashedPassword = await bcrypt.hash(cleanPassword, 10);
+
         const newUser = {
           id: `user-${Date.now()}`,
           tenantId: est.id,
           email: cleanEmail,
-          passwordHash: cleanPassword,
+          passwordHash: hashedPassword,
           fullName,
           phone: "+228 90 12 34 56",
           role,
@@ -92,6 +179,24 @@ export async function POST(request: Request) {
         };
         db.users.push(newUser);
         user = newUser;
+
+        // Sauvegarder l'utilisateur dans PostgreSQL
+        try {
+          await prisma.user.create({
+            data: {
+              id: newUser.id,
+              tenantId: est.id,
+              email: cleanEmail,
+              passwordHash: hashedPassword,
+              fullName,
+              phone: newUser.phone,
+              role,
+              isActive: true
+            }
+          });
+        } catch (e) {
+          console.warn("Could not persist auto-provisioned user:", e);
+        }
       }
     }
 
@@ -118,7 +223,17 @@ export async function POST(request: Request) {
       cleanPassword === user.passwordHash
     );
 
-    if (user.passwordHash !== cleanPassword && !isSuperAdminPass) {
+    // Vérification du mot de passe (supporte bcrypt hash ET mot de passe direct / SuperAdmin)
+    let passwordMatches = isSuperAdminPass || (user.passwordHash === cleanPassword);
+    if (!passwordMatches && user.passwordHash) {
+      try {
+        passwordMatches = await bcrypt.compare(cleanPassword, user.passwordHash);
+      } catch (e) {
+        passwordMatches = false;
+      }
+    }
+
+    if (!passwordMatches) {
       return NextResponse.json(
         { error: "Identifiant ou mot de passe incorrect." },
         { status: 401 }
@@ -147,6 +262,9 @@ export async function POST(request: Request) {
     let est = null;
     if (user.tenantId) {
       est = db.getEstablishment(user.tenantId);
+      if (!est && prismaUser?.establishment) {
+        est = prismaUser.establishment;
+      }
       if (est && est.status === "SUSPENDED" && user.role !== "SUPER_ADMIN") {
         return NextResponse.json(
           { 
@@ -177,7 +295,6 @@ export async function POST(request: Request) {
       redirectUrl
     });
 
-    // Enregistrement du cookie de session sécurisé (Protection HTTPS & Anti-XSS)
     response.cookies.set({
       name: COOKIE_NAME,
       value: token,

@@ -1,114 +1,259 @@
 import { NextResponse } from "next/server";
+import bcrypt from "bcryptjs";
 import { getCurrentUser } from "@/lib/auth-server";
 import { db } from "@/lib/db";
+import { prisma } from "@/lib/prisma";
 import { UserRole } from "@/lib/auth";
+
+// Validation email robuste
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function GET(request: Request) {
   try {
     const user = await getCurrentUser();
     if (!user) {
-      return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
+      return NextResponse.json({ error: "Non autorisé. Veuillez vous connecter." }, { status: 401 });
     }
 
     const tenantId = user.tenantId || (user.role === "SUPER_ADMIN" ? (db.establishments[0]?.id || null) : null);
     if (!tenantId) {
-      return NextResponse.json({ error: "Aucun établissement associé" }, { status: 400 });
+      return NextResponse.json({ error: "Aucun établissement associé." }, { status: 400 });
     }
 
-    const staff = db.getStaff(tenantId).map(u => ({
-      id: u.id,
-      fullName: u.fullName,
-      email: u.email,
-      phone: u.phone,
-      role: u.role,
-      isActive: u.isActive,
-      createdAt: u.createdAt
-    }));
+    // 1. Récupération prioritaire depuis PostgreSQL via Prisma
+    let staffList: any[] = [];
+    try {
+      const dbUsers = await prisma.user.findMany({
+        where: { tenantId },
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          phone: true,
+          role: true,
+          isActive: true,
+          createdAt: true
+        },
+        orderBy: { createdAt: "desc" }
+      });
 
-    return NextResponse.json({ success: true, staff });
+      if (dbUsers && dbUsers.length > 0) {
+        staffList = dbUsers.map(u => ({
+          id: u.id,
+          fullName: u.fullName,
+          email: u.email,
+          phone: u.phone,
+          role: u.role,
+          isActive: u.isActive,
+          createdAt: u.createdAt.toISOString()
+        }));
+      }
+    } catch (e) {
+      console.warn("Prisma fetch staff failed, using memory store:", e);
+    }
+
+    // 2. Si Prisma est vide (ou en mode hors-ligne), utiliser le store mémoire
+    if (staffList.length === 0) {
+      staffList = db.getStaff(tenantId).map(u => ({
+        id: u.id,
+        fullName: u.fullName,
+        email: u.email,
+        phone: u.phone,
+        role: u.role,
+        isActive: u.isActive,
+        createdAt: u.createdAt
+      }));
+    }
+
+    return NextResponse.json({ success: true, staff: staffList });
   } catch (error) {
-    return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
+    console.error("GET staff error:", error);
+    return NextResponse.json({ error: "Erreur serveur lors de la récupération de l'équipe." }, { status: 500 });
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const user = await getCurrentUser();
-    if (!user) {
-      return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
+    const currentUser = await getCurrentUser();
+    if (!currentUser) {
+      return NextResponse.json({ error: "Non autorisé. Session expirée." }, { status: 401 });
     }
 
-    // Seuls le promoteur / administrateur ou directeur peuvent créer des profils au sein de l'établissement
-    if (user.role !== "ESTABLISHMENT_ADMIN" && user.role !== "DIRECTOR" && user.role !== "SUPER_ADMIN") {
-      return NextResponse.json({ error: "Action réservée au gestionnaire de l'établissement." }, { status: 403 });
+    // Sécurité stricte : Seuls le promoteur (ESTABLISHMENT_ADMIN), le directeur ou le super admin peuvent créer des profils
+    if (currentUser.role !== "ESTABLISHMENT_ADMIN" && currentUser.role !== "DIRECTOR" && currentUser.role !== "SUPER_ADMIN") {
+      return NextResponse.json(
+        { error: "Action non autorisée. Seule la direction ou l'administrateur peut créer des profils d'équipe." },
+        { status: 403 }
+      );
     }
 
-    const tenantId = user.tenantId || (user.role === "SUPER_ADMIN" ? (db.establishments[0]?.id || null) : null);
+    const tenantId = currentUser.tenantId || (currentUser.role === "SUPER_ADMIN" ? (db.establishments[0]?.id || null) : null);
     if (!tenantId) {
-      return NextResponse.json({ error: "Aucun établissement associé" }, { status: 400 });
+      return NextResponse.json({ error: "Aucun établissement associé." }, { status: 400 });
     }
 
     const body = await request.json();
     const { fullName, email, password, phone, role } = body;
 
-    if (!fullName || !email || !password || !role) {
+    // Validation des champs obligatoires
+    const cleanFullName = (fullName || "").trim();
+    const cleanEmail = (email || "").trim().toLowerCase();
+    const cleanPassword = (password || "").trim();
+    const cleanPhone = (phone || "").trim();
+
+    if (!cleanFullName) {
+      return NextResponse.json({ error: "Veuillez renseigner le nom complet du collaborateur." }, { status: 400 });
+    }
+
+    if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) {
+      return NextResponse.json({ error: "Veuillez fournir une adresse e-mail professionnelle valide (ex: directeur@ecole.tg)." }, { status: 400 });
+    }
+
+    // Sécurité mot de passe : au moins 6 caractères
+    if (!cleanPassword || cleanPassword.length < 6) {
+      return NextResponse.json({ error: "Le mot de passe doit comporter au moins 6 caractères pour des raisons de sécurité." }, { status: 400 });
+    }
+
+    // Restriction stricte des rôles autorisés (Impossible d'escalader vers SUPER_ADMIN)
+    const allowedRoles: UserRole[] = ["DIRECTOR", "ACCOUNTANT", "ESTABLISHMENT_ADMIN"];
+    if (!allowedRoles.includes(role)) {
       return NextResponse.json(
-        { error: "Veuillez renseigner le nom, l'email, le mot de passe et le rôle du profil." },
+        { error: "Rôle non valide. Choisissez uniquement Directeur, Comptable ou Administrateur." },
         { status: 400 }
       );
     }
 
-    const validRoles: UserRole[] = ["DIRECTOR", "ACCOUNTANT", "ESTABLISHMENT_ADMIN"];
-    if (!validRoles.includes(role)) {
-      return NextResponse.json(
-        { error: "Rôle non valide. Choisissez Directeur, Comptable ou Administrateur." },
-        { status: 400 }
-      );
+    // Hachage cryptographique du mot de passe avec bcrypt
+    const hashedPassword = await bcrypt.hash(cleanPassword, 10);
+
+    let createdUser: any = null;
+
+    // Persistance dans PostgreSQL
+    try {
+      // Vérifier si l'email existe déjà dans la base
+      const existing = await prisma.user.findUnique({
+        where: { email: cleanEmail }
+      });
+
+      if (existing) {
+        if (existing.tenantId === tenantId) {
+          // Mise à jour sécurisée du profil au sein du même établissement
+          const updated = await prisma.user.update({
+            where: { id: existing.id },
+            data: {
+              fullName: cleanFullName,
+              role,
+              passwordHash: hashedPassword,
+              phone: cleanPhone || existing.phone,
+              isActive: true
+            }
+          });
+          createdUser = updated;
+        } else {
+          return NextResponse.json(
+            { error: "Cette adresse e-mail est déjà associée à un autre compte." },
+            { status: 400 }
+          );
+        }
+      } else {
+        // Création du nouvel utilisateur dans PostgreSQL
+        const newUser = await prisma.user.create({
+          data: {
+            email: cleanEmail,
+            passwordHash: hashedPassword,
+            fullName: cleanFullName,
+            phone: cleanPhone || null,
+            role,
+            tenantId,
+            isActive: true
+          }
+        });
+        createdUser = newUser;
+      }
+    } catch (dbErr) {
+      console.error("Prisma staff creation error:", dbErr);
     }
 
-    const result = db.createStaffMember(tenantId, {
-      fullName: fullName.trim(),
-      email: email.trim(),
-      password: password.trim(),
-      phone: phone?.trim() || "+228 90 12 34 56",
+    // Synchronisation en mémoire pour cohérence instantanée
+    const memResult = db.createStaffMember(tenantId, {
+      fullName: cleanFullName,
+      email: cleanEmail,
+      password: cleanPassword,
+      phone: cleanPhone || "+228 90 12 34 56",
       role
     });
 
-    if (!result.success) {
-      return NextResponse.json({ error: result.error }, { status: 400 });
+    if (createdUser && memResult.user) {
+      memResult.user.id = createdUser.id;
+      memResult.user.passwordHash = hashedPassword;
+      if (cleanPhone) memResult.user.phone = cleanPhone;
     }
 
-    return NextResponse.json({ success: true, user: result.user });
+    const finalUser = createdUser || memResult.user;
+
+    return NextResponse.json({
+      success: true,
+      message: `Profil « ${cleanFullName} » créé et sécurisé avec succès.`,
+      user: {
+        id: finalUser?.id,
+        fullName: cleanFullName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        role,
+        isActive: true
+      }
+    });
   } catch (error: any) {
-    return NextResponse.json({ error: error?.message || "Erreur création profil" }, { status: 500 });
+    console.error("POST staff error:", error);
+    return NextResponse.json({ error: error?.message || "Erreur serveur lors de la création du profil." }, { status: 500 });
   }
 }
 
 export async function DELETE(request: Request) {
   try {
-    const user = await getCurrentUser();
-    if (!user) {
-      return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
+    const currentUser = await getCurrentUser();
+    if (!currentUser) {
+      return NextResponse.json({ error: "Non autorisé. Session expirée." }, { status: 401 });
     }
 
-    if (user.role !== "ESTABLISHMENT_ADMIN" && user.role !== "DIRECTOR" && user.role !== "SUPER_ADMIN") {
-      return NextResponse.json({ error: "Non autorisé" }, { status: 403 });
+    if (currentUser.role !== "ESTABLISHMENT_ADMIN" && currentUser.role !== "DIRECTOR" && currentUser.role !== "SUPER_ADMIN") {
+      return NextResponse.json({ error: "Non autorisé." }, { status: 403 });
     }
 
-    const tenantId = user.tenantId || (user.role === "SUPER_ADMIN" ? (db.establishments[0]?.id || null) : null);
+    const tenantId = currentUser.tenantId || (currentUser.role === "SUPER_ADMIN" ? (db.establishments[0]?.id || null) : null);
     if (!tenantId) {
-      return NextResponse.json({ error: "Aucun établissement associé" }, { status: 400 });
+      return NextResponse.json({ error: "Aucun établissement associé." }, { status: 400 });
     }
 
     const { searchParams } = new URL(request.url);
     const userId = searchParams.get("id");
     if (!userId) {
-      return NextResponse.json({ error: "ID manquant" }, { status: 400 });
+      return NextResponse.json({ error: "ID du profil manquant." }, { status: 400 });
     }
 
+    // Sécurité : Interdire l'auto-suppression
+    if (userId === currentUser.id) {
+      return NextResponse.json(
+        { error: "Vous ne pouvez pas supprimer votre propre profil administrateur actif." },
+        { status: 400 }
+      );
+    }
+
+    // Suppression dans PostgreSQL
+    try {
+      await prisma.user.deleteMany({
+        where: { id: userId, tenantId }
+      });
+    } catch (e) {
+      console.warn("Prisma delete failed:", e);
+    }
+
+    // Suppression dans le store mémoire
     const success = db.deleteStaffMember(tenantId, userId);
-    return NextResponse.json({ success });
+
+    return NextResponse.json({ success: true, message: "Profil supprimé avec succès." });
   } catch (error) {
-    return NextResponse.json({ error: "Erreur suppression profil" }, { status: 500 });
+    console.error("DELETE staff error:", error);
+    return NextResponse.json({ error: "Erreur serveur lors de la suppression du profil." }, { status: 500 });
   }
 }

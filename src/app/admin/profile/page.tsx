@@ -26,7 +26,8 @@ import {
   EyeOff,
   Bell,
   Sparkles,
-  FileText
+  FileText,
+  MessageSquare
 } from "lucide-react";
 import { SessionUser, UserRole, getRoleBadgeLabel } from "@/lib/auth";
 import { apiFetch } from "@/lib/api-client";
@@ -60,6 +61,12 @@ export default function AdminProfilePage() {
   const [alertSubmitting, setAlertSubmitting] = useState(false);
   const [alertError, setAlertError] = useState<string | null>(null);
   const [alertSuccess, setAlertSuccess] = useState<string | null>(null);
+
+  // Numéro WhatsApp officiel de l'établissement (pour les réclamations et versements parents)
+  const [schoolPhone, setSchoolPhone] = useState("+228 ");
+  const [schoolPhoneSubmitting, setSchoolPhoneSubmitting] = useState(false);
+  const [schoolPhoneSuccess, setSchoolPhoneSuccess] = useState<string | null>(null);
+  const [schoolPhoneError, setSchoolPhoneError] = useState<string | null>(null);
 
   const loadData = async () => {
     try {
@@ -115,10 +122,45 @@ export default function AdminProfilePage() {
           setAlertsList(alertData.alerts || []);
         }
       } catch (e) {}
+
+      // Charger le numéro officiel de l'établissement
+      try {
+        const estRes = await apiFetch("/api/establishments");
+        if (estRes.ok) {
+          const estData = await estRes.json();
+          const currentEst = (estData.establishments || []).find((e: any) => e.id === user.tenantId);
+          if (currentEst && currentEst.phone) {
+            setSchoolPhone(currentEst.phone);
+          }
+        }
+      } catch (e) {}
     } catch (err) {
       console.error("Erreur chargement profil admin:", err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleUpdateSchoolPhone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSchoolPhoneError(null);
+    setSchoolPhoneSuccess(null);
+    setSchoolPhoneSubmitting(true);
+    try {
+      const res = await apiFetch("/api/establishments", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: schoolPhone.trim() })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Impossible de mettre à jour le numéro.");
+      }
+      setSchoolPhoneSuccess("Numéro WhatsApp officiel enregistré avec succès ! Il sera immédiatement utilisé pour les réclamations des parents.");
+    } catch (err: any) {
+      setSchoolPhoneError(err.message || "Erreur de mise à jour");
+    } finally {
+      setSchoolPhoneSubmitting(false);
     }
   };
 
@@ -337,6 +379,59 @@ export default function AdminProfilePage() {
               <Users className="w-3.5 h-3.5" />
               <span>Voir Équipe & Profils</span>
             </Link>
+          </div>
+
+          {/* ========================================================================= */}
+          {/* NUMÉRO WHATSAPP OFFICIEL POUR LES RÉCLAMATIONS DES PARENTS                */}
+          {/* ========================================================================= */}
+          <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/80 shadow-xs space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold text-xl border border-emerald-100 shadow-xs shrink-0">
+                  <MessageSquare className="w-5 h-5 text-[#25D366]" />
+                </div>
+                <div>
+                  <h3 className="font-black text-sm sm:text-base text-slate-900 flex items-center gap-2">
+                    <span>Numéro WhatsApp Caisse & Réclamations Parents</span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">Synchronisé</span>
+                  </h3>
+                  <p className="text-[11px] sm:text-xs text-slate-500">
+                    Ce numéro reçoit automatiquement tous les signalements de versements Mobile Money (TMoney / Flooz) et réclamations envoyés par les parents.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <form onSubmit={handleUpdateSchoolPhone} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
+              <div className="relative flex-1">
+                <input
+                  type="tel"
+                  value={schoolPhone}
+                  onChange={e => setSchoolPhone(e.target.value)}
+                  placeholder="+228 90 12 34 56"
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={schoolPhoneSubmitting}
+                className="px-5 py-2.5 bg-[#25D366] hover:bg-[#1EBE5D] text-white font-black text-xs rounded-xl shadow-md btn-glow-green cursor-pointer transition-all shrink-0 disabled:opacity-50"
+              >
+                {schoolPhoneSubmitting ? "Enregistrement..." : "💾 Enregistrer le numéro"}
+              </button>
+            </form>
+            {schoolPhoneSuccess && (
+              <p className="text-xs font-bold text-emerald-600 flex items-center gap-1.5 animate-in fade-in">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{schoolPhoneSuccess}</span>
+              </p>
+            )}
+            {schoolPhoneError && (
+              <p className="text-xs font-bold text-rose-600 flex items-center gap-1.5 animate-in fade-in">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{schoolPhoneError}</span>
+              </p>
+            )}
           </div>
 
           {/* ========================================================================= */}
