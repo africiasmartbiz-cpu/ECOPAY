@@ -49,6 +49,15 @@ export default function AdminStaffPage() {
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
+  // 2 parties dans la modale : Connexion et Créer un compte
+  const [modalTab, setModalTab] = useState<"LOGIN" | "REGISTER">("LOGIN");
+  const [registerFullName, setRegisterFullName] = useState("");
+  const [registerEmail, setRegisterEmail] = useState("");
+  const [registerPassword, setRegisterPassword] = useState("");
+  const [showRegisterPassword, setShowRegisterPassword] = useState(false);
+  const [registerLoading, setRegisterLoading] = useState(false);
+  const [registerError, setRegisterError] = useState<string | null>(null);
+
   const loadData = async () => {
     try {
       let user: any = null;
@@ -102,20 +111,100 @@ export default function AdminStaffPage() {
     loadData();
   }, [router]);
 
-  // Ouverture de la modale de connexion rapide pour un rôle
-  const openFastLogin = (targetRole: UserRole, prefillEmail?: string) => {
+  // Ouverture de la modale avec support des 2 parties : Connexion et Créer un compte
+  const openFastLogin = (targetRole: UserRole, prefillEmail?: string, initialTab: "LOGIN" | "REGISTER" = "LOGIN") => {
     setLoginRole(targetRole);
+    setModalTab(initialTab);
     setLoginError(null);
+    setRegisterError(null);
     setLoginPassword("");
     setShowLoginPassword(false);
+    setRegisterFullName("");
+    setRegisterEmail("");
+    setRegisterPassword("");
+    setShowRegisterPassword(false);
 
     if (prefillEmail) {
       setLoginEmail(prefillEmail);
+      setRegisterEmail(prefillEmail);
     } else {
       const existing = staffList.find(s => s.role === targetRole && s.isActive !== false);
       setLoginEmail(existing?.email || "");
+      setRegisterEmail("");
     }
     setShowLoginModal(true);
+  };
+
+  // Soumission de la création de compte puis connexion et redirection immédiate
+  const handleRegisterAndLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRegisterError(null);
+    setRegisterLoading(true);
+
+    try {
+      if (!registerFullName.trim()) {
+        throw new Error("Veuillez renseigner le nom complet du collaborateur.");
+      }
+      if (!registerEmail.trim()) {
+        throw new Error("Veuillez renseigner une adresse e-mail professionnelle valide.");
+      }
+      if (!registerPassword || registerPassword.length < 6) {
+        throw new Error("Le mot de passe doit comporter au moins 6 caractères pour sécuriser votre compte.");
+      }
+
+      // 1. Créer le profil via /api/staff (persisté dans PostgreSQL Supabase avec Bcrypt)
+      const createRes = await apiFetch("/api/staff", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: registerFullName.trim(),
+          email: registerEmail.trim(),
+          password: registerPassword,
+          role: loginRole
+        })
+      });
+
+      const createData = await createRes.json();
+      if (!createRes.ok || !createData.success) {
+        throw new Error(createData.error || "Erreur lors de la création du profil.");
+      }
+
+      // 2. Connecter immédiatement le nouvel utilisateur
+      const loginRes = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: registerEmail.trim(),
+          password: registerPassword,
+          establishmentId: currentUser?.tenantId,
+          establishmentName: currentUser?.establishmentName
+        })
+      });
+
+      const loginData = await loginRes.json();
+      if (!loginRes.ok || !loginData.success) {
+        throw new Error(loginData.error || "Profil créé avec succès, mais la connexion automatique a échoué.");
+      }
+
+      if (typeof window !== "undefined") {
+        localStorage.setItem("ecofrais_user", JSON.stringify(loginData.user));
+        localStorage.setItem("schoolpay_user", JSON.stringify(loginData.user));
+      }
+
+      // 3. Rediriger immédiatement vers l'espace du rôle
+      if (loginRole === "DIRECTOR") {
+        window.location.href = "/director";
+      } else if (loginRole === "ACCOUNTANT") {
+        window.location.href = "/accounting";
+      } else if (loginRole === "ESTABLISHMENT_ADMIN") {
+        window.location.href = "/admin/profile";
+      } else {
+        window.location.href = loginData.redirectUrl || "/admin";
+      }
+    } catch (err: any) {
+      setRegisterError(err.message || "Erreur lors de la création du compte.");
+      setRegisterLoading(false);
+    }
   };
 
   // Soumission de la connexion au profil sélectionné
@@ -463,12 +552,13 @@ export default function AdminStaffPage() {
       </div>
 
       {/* ========================================================================= */}
-      {/* MODALE DE CONNEXION DIRECTE PAR PROFIL (DIR / CPT / ADM)                  */}
+      {/* MODALE AVEC 2 PARTIES : 1. CONNEXION  &  2. CRÉER UN COMPTE                */}
       {/* ========================================================================= */}
       {showLoginModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+            {/* En-tête de la modale */}
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-3">
                 <span className={`w-11 h-11 rounded-2xl flex items-center justify-center font-black text-sm text-white shadow-md ${
                   loginRole === "DIRECTOR" ? "bg-purple-600 shadow-purple-200" :
@@ -479,7 +569,7 @@ export default function AdminStaffPage() {
                 </span>
                 <div>
                   <h3 className="font-black text-base text-slate-900">
-                    Connexion Profil {loginRole === "DIRECTOR" ? "Directeur" : loginRole === "ACCOUNTANT" ? "Comptable" : "Administrateur"}
+                    Profil {loginRole === "DIRECTOR" ? "Directeur" : loginRole === "ACCOUNTANT" ? "Comptable" : "Administrateur"}
                   </h3>
                   <p className="text-[11px] text-slate-500">
                     Établissement : <strong className="text-slate-700">{currentUser.establishmentName}</strong>
@@ -488,117 +578,280 @@ export default function AdminStaffPage() {
               </div>
               <button 
                 onClick={() => setShowLoginModal(false)}
-                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-xl hover:bg-slate-100"
+                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-xl hover:bg-slate-100 cursor-pointer"
+                title="Fermer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {loginError && (
-              <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 font-semibold flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                <span>{loginError}</span>
-              </div>
-            )}
+            {/* Sélecteur des 2 parties : Onglet Connexion & Onglet Créer un compte */}
+            <div className="flex border-b border-slate-200 mt-3 mb-4">
+              <button
+                type="button"
+                onClick={() => { setModalTab("LOGIN"); setLoginError(null); }}
+                className={`flex-1 py-2.5 text-xs font-black transition-all flex items-center justify-center gap-2 border-b-2 cursor-pointer ${
+                  modalTab === "LOGIN"
+                    ? (loginRole === "DIRECTOR" ? "border-purple-600 text-purple-700 font-extrabold" :
+                       loginRole === "ACCOUNTANT" ? "border-emerald-600 text-emerald-700 font-extrabold" :
+                       "border-blue-600 text-blue-700 font-extrabold")
+                    : "border-transparent text-slate-400 hover:text-slate-600"
+                }`}
+              >
+                <LogIn className="w-4 h-4" />
+                <span>1. Connexion</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setModalTab("REGISTER"); setRegisterError(null); }}
+                className={`flex-1 py-2.5 text-xs font-black transition-all flex items-center justify-center gap-2 border-b-2 cursor-pointer ${
+                  modalTab === "REGISTER"
+                    ? (loginRole === "DIRECTOR" ? "border-purple-600 text-purple-700 font-extrabold" :
+                       loginRole === "ACCOUNTANT" ? "border-emerald-600 text-emerald-700 font-extrabold" :
+                       "border-blue-600 text-blue-700 font-extrabold")
+                    : "border-transparent text-slate-400 hover:text-slate-600"
+                }`}
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>2. Créer un compte</span>
+              </button>
+            </div>
 
-            <form onSubmit={handleFastLogin} className="mt-4 space-y-4">
-              {/* Raccourci vers les comptes existants de ce rôle dans l'établissement */}
-              {staffList.filter(s => s.role === loginRole && s.isActive !== false).length > 0 && (
+            {/* PARTIE 1 : FORMULAIRE DE CONNEXION */}
+            {modalTab === "LOGIN" && (
+              <form onSubmit={handleFastLogin} className="space-y-4 animate-in fade-in">
+                {loginError && (
+                  <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 font-semibold flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{loginError}</span>
+                  </div>
+                )}
+
+                {/* Raccourci vers les comptes existants de ce rôle dans l'établissement */}
+                {staffList.filter(s => s.role === loginRole && s.isActive !== false).length > 0 && (
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                      Comptes {loginRole === "DIRECTOR" ? "Directeurs" : loginRole === "ACCOUNTANT" ? "Comptables" : "Admins"} enregistrés :
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {staffList
+                        .filter(s => s.role === loginRole && s.isActive !== false)
+                        .map((s, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setLoginEmail(s.email)}
+                            className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold transition-all border cursor-pointer ${
+                              loginEmail === s.email 
+                                ? "bg-slate-900 text-white border-slate-900 shadow-sm" 
+                                : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                            }`}
+                          >
+                            {s.fullName || s.email}
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Saisie de l'Email */}
                 <div>
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-                    Comptes {loginRole === "DIRECTOR" ? "Directeurs" : loginRole === "ACCOUNTANT" ? "Comptables" : "Admins"} enregistrés :
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {staffList
-                      .filter(s => s.role === loginRole && s.isActive !== false)
-                      .map((s, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => setLoginEmail(s.email)}
-                          className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold transition-all border ${
-                            loginEmail === s.email 
-                              ? "bg-slate-900 text-white border-slate-900 shadow-sm" 
-                              : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
-                          }`}
-                        >
-                          {s.fullName || s.email}
-                        </button>
-                      ))}
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                    Adresse e-mail du {loginRole === "DIRECTOR" ? "Directeur" : loginRole === "ACCOUNTANT" ? "Comptable" : "Gestionnaire"} * :
+                  </label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                    <input
+                      type="email"
+                      required
+                      value={loginEmail}
+                      onChange={e => setLoginEmail(e.target.value)}
+                      placeholder="email@etablissement.tg"
+                      className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:bg-white focus:ring-2 focus:ring-[#5D3CF2]"
+                    />
                   </div>
                 </div>
-              )}
 
-              {/* Saisie de l'Email */}
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  Adresse e-mail du {loginRole === "DIRECTOR" ? "Directeur" : loginRole === "ACCOUNTANT" ? "Comptable" : "Gestionnaire"} * :
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                  <input
-                    type="email"
-                    required
-                    value={loginEmail}
-                    onChange={e => setLoginEmail(e.target.value)}
-                    placeholder="email@etablissement.tg"
-                    className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:bg-white focus:ring-2 focus:ring-[#5D3CF2]"
-                  />
+                {/* Saisie du Mot de Passe */}
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                    Mot de passe * :
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                    <input
+                      type={showLoginPassword ? "text" : "password"}
+                      required
+                      value={loginPassword}
+                      onChange={e => setLoginPassword(e.target.value)}
+                      placeholder="••••••••••••"
+                      className="w-full pl-9 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:bg-white focus:ring-2 focus:ring-[#5D3CF2]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowLoginPassword(!showLoginPassword)}
+                      className="absolute right-3 top-3 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    ℹ️ Redirige directement vers {loginRole === "DIRECTOR" ? "/director" : loginRole === "ACCOUNTANT" ? "/accounting" : "/admin"}
+                  </p>
                 </div>
-              </div>
 
-              {/* Saisie du Mot de Passe */}
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  Mot de passe * :
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                  <input
-                    type={showLoginPassword ? "text" : "password"}
-                    required
-                    value={loginPassword}
-                    onChange={e => setLoginPassword(e.target.value)}
-                    placeholder="••••••••••••"
-                    className="w-full pl-9 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:bg-white focus:ring-2 focus:ring-[#5D3CF2]"
-                  />
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
                   <button
                     type="button"
-                    onClick={() => setShowLoginPassword(!showLoginPassword)}
-                    className="absolute right-3 top-3 text-slate-400 hover:text-slate-600"
+                    onClick={() => { setModalTab("REGISTER"); setRegisterError(null); }}
+                    className="text-[11px] font-bold text-[#5D3CF2] hover:underline cursor-pointer"
                   >
-                    {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    Pas de compte ? Créer un profil →
                   </button>
-                </div>
-                <p className="text-[10px] text-slate-400 mt-1">
-                  ℹ️ Redirige directement vers {loginRole === "DIRECTOR" ? "/director" : loginRole === "ACCOUNTANT" ? "/accounting" : "/admin"}
-                </p>
-              </div>
 
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowLoginModal(false)}
-                  className="px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="submit"
-                  disabled={loginLoading}
-                  className={`inline-flex items-center gap-2 px-5 py-2.5 text-white font-black text-xs rounded-2xl shadow-md cursor-pointer transition-all disabled:opacity-50 ${
-                    loginRole === "DIRECTOR" ? "bg-purple-600 hover:bg-purple-700 shadow-purple-200" :
-                    loginRole === "ACCOUNTANT" ? "bg-emerald-600 hover:bg-emerald-700 shadow-emerald-200" :
-                    "bg-blue-600 hover:bg-blue-700 shadow-blue-200"
-                  }`}
-                >
-                  <LogIn className="w-4 h-4" />
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowLoginModal(false)}
+                      className="px-3.5 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+                    >
+                      Annuler
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={loginLoading}
+                      className={`inline-flex items-center gap-2 px-5 py-2.5 text-white font-black text-xs rounded-2xl shadow-md cursor-pointer transition-all disabled:opacity-50 ${
+                        loginRole === "DIRECTOR" ? "bg-purple-600 hover:bg-purple-700 shadow-purple-200" :
+                        loginRole === "ACCOUNTANT" ? "bg-emerald-600 hover:bg-emerald-700 shadow-emerald-200" :
+                        "bg-blue-600 hover:bg-blue-700 shadow-blue-200"
+                      }`}
+                    >
+                      <LogIn className="w-4 h-4" />
+                      <span>
+                        {loginLoading ? "Connexion..." : "Se connecter et ouvrir →"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+            )}
+
+            {/* PARTIE 2 : FORMULAIRE DE CRÉATION DE COMPTE */}
+            {modalTab === "REGISTER" && (
+              <form onSubmit={handleRegisterAndLogin} className="space-y-4 animate-in fade-in">
+                {registerError && (
+                  <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 font-semibold flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{registerError}</span>
+                  </div>
+                )}
+
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-center gap-2">
+                  <UserPlus className="w-4 h-4 text-[#5D3CF2] shrink-0" />
                   <span>
-                    {loginLoading ? "Connexion en cours..." : `Se connecter et ouvrir ${loginRole === "DIRECTOR" ? "/director" : loginRole === "ACCOUNTANT" ? "/accounting" : "/admin"} →`}
+                    Création d'un compte <strong>{loginRole === "DIRECTOR" ? "Directeur" : loginRole === "ACCOUNTANT" ? "Comptable / Caisse" : "Administrateur"}</strong>
                   </span>
-                </button>
-              </div>
-            </form>
+                </div>
+
+                {/* Saisie du Nom Complet */}
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                    Nom et Prénoms du Collaborateur * :
+                  </label>
+                  <div className="relative">
+                    <Users className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                    <input
+                      type="text"
+                      required
+                      value={registerFullName}
+                      onChange={e => setRegisterFullName(e.target.value)}
+                      placeholder="Ex: Koffi Mensah"
+                      className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:bg-white focus:ring-2 focus:ring-[#5D3CF2]"
+                    />
+                  </div>
+                </div>
+
+                {/* Saisie de l'Email Professionnel */}
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                    Adresse e-mail professionnelle * :
+                  </label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                    <input
+                      type="email"
+                      required
+                      value={registerEmail}
+                      onChange={e => setRegisterEmail(e.target.value)}
+                      placeholder="collaborateur@etablissement.tg"
+                      className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:bg-white focus:ring-2 focus:ring-[#5D3CF2]"
+                    />
+                  </div>
+                </div>
+
+                {/* Saisie du Mot de Passe */}
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                    Définir un mot de passe (min. 6 car.) * :
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                    <input
+                      type={showRegisterPassword ? "text" : "password"}
+                      required
+                      value={registerPassword}
+                      onChange={e => setRegisterPassword(e.target.value)}
+                      placeholder="Minimum 6 caractères"
+                      className="w-full pl-9 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:bg-white focus:ring-2 focus:ring-[#5D3CF2]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowRegisterPassword(!showRegisterPassword)}
+                      className="absolute right-3 top-3 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      {showRegisterPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    🔒 Mot de passe chiffré en Bcrypt et sauvegardé de manière permanente dans la base PostgreSQL.
+                  </p>
+                </div>
+
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => { setModalTab("LOGIN"); setLoginError(null); }}
+                    className="text-[11px] font-bold text-slate-500 hover:text-slate-800 hover:underline cursor-pointer"
+                  >
+                    ← Déjà un mot de passe ? Se connecter
+                  </button>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowLoginModal(false)}
+                      className="px-3.5 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+                    >
+                      Annuler
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={registerLoading}
+                      className={`inline-flex items-center gap-2 px-5 py-2.5 text-white font-black text-xs rounded-2xl shadow-md cursor-pointer transition-all disabled:opacity-50 ${
+                        loginRole === "DIRECTOR" ? "bg-purple-600 hover:bg-purple-700 shadow-purple-200" :
+                        loginRole === "ACCOUNTANT" ? "bg-emerald-600 hover:bg-emerald-700 shadow-emerald-200" :
+                        "bg-blue-600 hover:bg-blue-700 shadow-blue-200"
+                      }`}
+                    >
+                      <UserPlus className="w-4 h-4" />
+                      <span>
+                        {registerLoading ? "Création & Ouverture..." : "Créer le profil et ouvrir →"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}
