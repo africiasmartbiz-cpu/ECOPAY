@@ -23,7 +23,7 @@ import {
   Filter
 } from "lucide-react";
 import { SessionUser, getRoleBadgeLabel } from "@/lib/auth";
-import { apiFetch } from "@/lib/api-client";
+import { apiFetch, requireSessionUser } from "@/lib/api-client";
 import { formatDate } from "@/lib/formatters";
 
 export default function DirectorMessagesPage() {
@@ -39,24 +39,8 @@ export default function DirectorMessagesPage() {
 
   const loadData = async () => {
     try {
-      let user: any = null;
-      try {
-        const meRes = await apiFetch("/api/auth/me");
-        if (meRes.ok) {
-          const meData = await meRes.json();
-          user = meData.user;
-        }
-      } catch (e) {}
-
-      if (!user && typeof window !== "undefined") {
-        const saved = (localStorage.getItem("ecofrais_user") || localStorage.getItem("schoolpay_user"));
-        if (saved) user = JSON.parse(saved);
-      }
-
-      if (!user) {
-        window.location.href = "/login";
-        return;
-      }
+      const user = await requireSessionUser("/login");
+      if (!user) return;
 
       setCurrentUser(user);
 

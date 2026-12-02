@@ -172,6 +172,10 @@ export async function POST(request: Request) {
       }
     } catch (dbErr) {
       console.error("Prisma staff creation error:", dbErr);
+      return NextResponse.json(
+        { error: "Impossible d'enregistrer ce profil de manière permanente dans la base de données. Vérifiez la connexion Supabase." },
+        { status: 503 }
+      );
     }
 
     // Synchronisation en mémoire pour cohérence instantanée

@@ -16,8 +16,6 @@ export async function POST(request: Request) {
       password, 
       phone, 
       city, 
-      planCode,
-      billingCycle,
       role 
     } = body;
 
@@ -58,47 +56,29 @@ export async function POST(request: Request) {
     let establishmentId = `tenant-${Date.now()}`;
     let establishmentCode = `${cleanSchoolName.substring(0, 3).toUpperCase().replace(/[^A-Z]/g, "SCH") || "SCH"}-${Math.floor(100 + Math.random() * 900)}`;
     let userId = `user-${Date.now()}`;
-    let savedInPrisma = false;
 
-    // Persistance dans Supabase PostgreSQL via Prisma
+    // Persistance garantie dans Supabase PostgreSQL via Prisma
     try {
-      // Vérifier si un compte existe déjà avec cet email
+      // 1. Vérifier si un compte existe déjà avec cet email
       const existingUser = await prisma.user.findUnique({
         where: { email: cleanEmail },
         include: { establishment: true }
       });
 
       if (existingUser) {
-        // Mettre à jour le mot de passe et récupérer l'établissement
-        const updated = await prisma.user.update({
-          where: { id: existingUser.id },
-          data: {
-            passwordHash: hashedPassword,
-            fullName: `${cleanFirstName} ${cleanLastName}`,
-            phone: cleanPhone || existingUser.phone,
-            role: assignedRole,
-            isActive: true
-          },
-          include: { establishment: true }
-        });
+        return NextResponse.json(
+          { error: "Un compte existe déjà avec cette adresse e-mail. Veuillez utiliser l'onglet « Connexion »." },
+          { status: 409 }
+        );
+      }
 
-        userId = updated.id;
-        if (updated.establishment) {
-          establishmentId = updated.establishment.id;
-          establishmentCode = updated.establishment.code;
-          // Mettre à jour le téléphone de l'école s'il a été renseigné
-          if (cleanPhone) {
-            await prisma.establishment.update({
-              where: { id: updated.establishment.id },
-              data: { phone: cleanPhone }
-            });
-            updated.establishment.phone = cleanPhone;
-          }
-        }
-        savedInPrisma = true;
-      } else {
-        // Créer l'établissement dans PostgreSQL
-        const newEst = await prisma.establishment.create({
+      // 2. Vérifier si un établissement existe déjà avec cet email (cas orphelin) ou en créer un nouveau
+      let newEst = await prisma.establishment.findUnique({
+        where: { email: cleanEmail }
+      });
+
+      if (!newEst) {
+        newEst = await prisma.establishment.create({
           data: {
             code: establishmentCode,
             name: cleanSchoolName,
@@ -113,78 +93,97 @@ export async function POST(request: Request) {
             timezone: "Africa/Lome"
           }
         });
+      }
 
-        establishmentId = newEst.id;
-        establishmentCode = newEst.code;
+      establishmentId = newEst.id;
+      establishmentCode = newEst.code;
 
-        // Créer l'utilisateur rattaché
-        const newUser = await prisma.user.create({
+      // 3. Créer l'utilisateur rattaché
+      const newUser = await prisma.user.create({
+        data: {
+          email: cleanEmail,
+          passwordHash: hashedPassword,
+          fullName: `${cleanFirstName} ${cleanLastName}`,
+          phone: cleanPhone || "+228 90 12 34 56",
+          role: assignedRole,
+          tenantId: newEst.id,
+          isActive: true
+        }
+      });
+
+      userId = newUser.id;
+
+      // 4. Créer l'année académique courante puis les classes par défaut
+      try {
+        const acadYear = await prisma.academicYear.create({
           data: {
-            email: cleanEmail,
-            passwordHash: hashedPassword,
-            fullName: `${cleanFirstName} ${cleanLastName}`,
-            phone: cleanPhone || "+228 90 12 34 56",
-            role: assignedRole,
             tenantId: newEst.id,
-            isActive: true
+            name: "2024-2025",
+            isCurrent: true,
+            startDate: new Date("2024-09-15T00:00:00Z"),
+            endDate: new Date("2025-06-30T00:00:00Z")
           }
         });
 
-        userId = newUser.id;
-        savedInPrisma = true;
-
-        // Créer l'année académique courante puis les classes par défaut
-        try {
-          const acadYear = await prisma.academicYear.create({
-            data: {
-              tenantId: newEst.id,
-              name: "2024-2025",
-              isCurrent: true,
-              startDate: new Date("2024-09-15T00:00:00Z"),
-              endDate: new Date("2025-06-30T00:00:00Z")
-            }
-          });
-
-          await prisma.class.createMany({
-            data: [
-              { tenantId: newEst.id, academicYearId: acadYear.id, name: "CP1 A", level: "PRIMAIRE", capacity: 35, monthlyTuition: 85000 },
-              { tenantId: newEst.id, academicYearId: acadYear.id, name: "CM2 A", level: "PRIMAIRE", capacity: 40, monthlyTuition: 95000 },
-              { tenantId: newEst.id, academicYearId: acadYear.id, name: "6ème A", level: "COLLEGE", capacity: 45, monthlyTuition: 100000 },
-              { tenantId: newEst.id, academicYearId: acadYear.id, name: "3ème B", level: "COLLEGE", capacity: 45, monthlyTuition: 115000 },
-              { tenantId: newEst.id, academicYearId: acadYear.id, name: "Terminale C", level: "LYCEE", capacity: 35, monthlyTuition: 125000 }
-            ]
-          });
-        } catch (e) {
-          console.warn("Classes par défaut ignorées:", e);
-        }
+        await prisma.class.createMany({
+          data: [
+            { tenantId: newEst.id, academicYearId: acadYear.id, name: "CP1 A", level: "PRIMAIRE", capacity: 35, monthlyTuition: 85000 },
+            { tenantId: newEst.id, academicYearId: acadYear.id, name: "CM2 A", level: "PRIMAIRE", capacity: 40, monthlyTuition: 95000 },
+            { tenantId: newEst.id, academicYearId: acadYear.id, name: "6ème A", level: "COLLEGE", capacity: 45, monthlyTuition: 100000 },
+            { tenantId: newEst.id, academicYearId: acadYear.id, name: "3ème B", level: "COLLEGE", capacity: 45, monthlyTuition: 115000 },
+            { tenantId: newEst.id, academicYearId: acadYear.id, name: "Terminale C", level: "LYCEE", capacity: 35, monthlyTuition: 125000 }
+          ]
+        });
+      } catch (e) {
+        console.warn("Classes par défaut ignorées:", e);
       }
-    } catch (dbErr) {
+    } catch (dbErr: any) {
       console.error("Prisma persistence error during register:", dbErr);
+      return NextResponse.json(
+        { error: "Impossible d'enregistrer le compte dans la base de données permanente. Vérifiez la connexion Supabase et réessayez." },
+        { status: 503 }
+      );
     }
 
-    // Synchronisation dans le store mémoire pour disponibilité immédiate
-    const memResult = db.registerSchool({
-      schoolName: cleanSchoolName,
-      directorFirstName: cleanFirstName,
-      directorLastName: cleanLastName,
-      email: cleanEmail,
-      password: cleanPassword,
-      phone: cleanPhone || "+228 90 12 34 56",
-      city: cleanCity,
-      planCode: planCode || "MONTHLY",
-      billingCycle: billingCycle || (planCode === "YEARLY" ? "YEARLY" : "MONTHLY"),
-      role: assignedRole
-    });
+    // Synchronisation directe dans le store mémoire pour disponibilité immédiate
+    const memEst = db.getEstablishment(establishmentId);
+    if (!memEst) {
+      db.establishments.push({
+        id: establishmentId,
+        code: establishmentCode,
+        name: cleanSchoolName,
+        address: "Quartier Administratif",
+        city: cleanCity,
+        country: "Togo",
+        phone: cleanPhone || "+228 90 12 34 56",
+        email: cleanEmail,
+        directorName: `${cleanFirstName} ${cleanLastName}`,
+        status: "ACTIVE",
+        currency: "XOF",
+        timezone: "Africa/Lome",
+        createdAt: new Date().toISOString()
+      });
+    } else {
+      if (cleanPhone) memEst.phone = cleanPhone;
+    }
 
-    // Mettre à jour l'ID et le téléphone dans le store mémoire si Prisma a généré des IDs
-    if (savedInPrisma && memResult.establishment && memResult.user) {
-      memResult.establishment.id = establishmentId;
-      memResult.establishment.code = establishmentCode;
-      if (cleanPhone) memResult.establishment.phone = cleanPhone;
-      memResult.user.id = userId;
-      memResult.user.tenantId = establishmentId;
-      if (cleanPhone) memResult.user.phone = cleanPhone;
-      memResult.user.passwordHash = hashedPassword;
+    const memUser = db.getUserByEmail(cleanEmail);
+    if (!memUser) {
+      db.users.push({
+        id: userId,
+        tenantId: establishmentId,
+        email: cleanEmail,
+        passwordHash: hashedPassword,
+        fullName: `${cleanFirstName} ${cleanLastName}`,
+        phone: cleanPhone || undefined,
+        role: assignedRole,
+        isActive: true,
+        createdAt: new Date().toISOString()
+      });
+    } else {
+      memUser.passwordHash = hashedPassword;
+      memUser.tenantId = establishmentId;
+      if (cleanPhone) memUser.phone = cleanPhone;
     }
 
     const sessionUser: SessionUser = {
@@ -212,14 +211,14 @@ export async function POST(request: Request) {
       redirectUrl
     });
 
+    // Session Cookie pure : n'a PAS de maxAge de 7 jours, expire à la fermeture du navigateur/application
     response.cookies.set({
       name: COOKIE_NAME,
       value: token,
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 7
+      path: "/"
     });
 
     return response;

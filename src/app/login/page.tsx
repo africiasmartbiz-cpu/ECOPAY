@@ -4,6 +4,7 @@ import React, { useState, useEffect, Suspense } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { BrandLogo } from "@/components/BrandLogo";
+import { clearClientSession, markClientSessionActive } from "@/lib/api-client";
 import { 
   Lock, 
   Mail, 
@@ -30,6 +31,7 @@ function AuthForms() {
   const [customSchoolName, setCustomSchoolName] = useState<string>("");
 
   useEffect(() => {
+    clearClientSession();
     const fetchEsts = async () => {
       try {
         const res = await fetch("/api/establishments");
@@ -94,8 +96,7 @@ function AuthForms() {
       }
 
       if (typeof window !== "undefined") {
-        localStorage.setItem("ecofrais_user", JSON.stringify(data.user));
-        localStorage.setItem("schoolpay_user", JSON.stringify(data.user));
+        markClientSessionActive();
         window.location.href = data.redirectUrl || "/";
       }
     } catch (err) {
@@ -147,8 +148,7 @@ function AuthForms() {
 
       // Redirection immédiate vers le dashboard école créé
       if (typeof window !== "undefined") {
-        localStorage.setItem("ecofrais_user", JSON.stringify(data.user));
-        localStorage.setItem("schoolpay_user", JSON.stringify(data.user));
+        markClientSessionActive();
         window.location.href = data.redirectUrl || "/admin";
       }
     } catch (err) {

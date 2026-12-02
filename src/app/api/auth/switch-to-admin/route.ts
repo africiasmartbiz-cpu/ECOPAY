@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-server";
 import { db } from "@/lib/db";
+import { prisma } from "@/lib/prisma";
 import { createSessionToken, COOKIE_NAME, SessionUser } from "@/lib/auth";
 
 export async function POST(request: Request) {
@@ -28,22 +29,40 @@ async function handleSwitch(request: Request, redirect: boolean = false) {
 
     const tenantId = user.tenantId;
 
-    // 1. Rechercher le compte Administrateur de cet établissement
-    let adminUser = db.users.find(
-      u => u.tenantId === tenantId && u.role === "ESTABLISHMENT_ADMIN" && u.isActive !== false
-    );
+    // 1. Rechercher le compte Administrateur de cet établissement (PostgreSQL puis RAM)
+    let adminUser: { id: string; email: string; fullName: string } | null = null;
+    try {
+      adminUser = await prisma.user.findFirst({
+        where: { tenantId, role: "ESTABLISHMENT_ADMIN", isActive: true },
+        select: { id: true, email: true, fullName: true }
+      });
+      if (!adminUser) {
+        adminUser = await prisma.user.findFirst({
+          where: { tenantId, role: "DIRECTOR", isActive: true },
+          select: { id: true, email: true, fullName: true }
+        });
+      }
+    } catch (e) {}
 
-    // 2. Si non trouvé, rechercher le compte Directeur ou le premier utilisateur actif
     if (!adminUser) {
-      adminUser = db.users.find(
-        u => u.tenantId === tenantId && u.role === "DIRECTOR" && u.isActive !== false
-      );
+      const memAdmin =
+        db.users.find(u => u.tenantId === tenantId && u.role === "ESTABLISHMENT_ADMIN" && u.isActive !== false) ||
+        db.users.find(u => u.tenantId === tenantId && u.role === "DIRECTOR" && u.isActive !== false);
+      if (memAdmin) adminUser = memAdmin;
     }
 
-    const est = db.getEstablishment(tenantId);
+    let est: { name: string; code: string } | null = db.getEstablishment(tenantId) || null;
+    if (!est) {
+      try {
+        est = await prisma.establishment.findUnique({
+          where: { id: tenantId },
+          select: { name: true, code: true }
+        });
+      } catch (e) {}
+    }
 
     const sessionUser: SessionUser = {
-      id: adminUser ? adminUser.id : (user ? user.id : `user-admin-${tenantId}`),
+      id: adminUser ? adminUser.id : user.id,
       email: adminUser ? adminUser.email : `admin@${tenantId}.tg`,
       fullName: adminUser ? adminUser.fullName : "Administrateur Établissement",
       role: "ESTABLISHMENT_ADMIN",
@@ -60,8 +79,7 @@ async function handleSwitch(request: Request, redirect: boolean = false) {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
         sameSite: "lax",
-        path: "/",
-        maxAge: 60 * 60 * 24 * 7
+        path: "/"
       });
       return response;
     }
@@ -76,8 +94,7 @@ async function handleSwitch(request: Request, redirect: boolean = false) {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 7
+      path: "/"
     });
 
     return response;

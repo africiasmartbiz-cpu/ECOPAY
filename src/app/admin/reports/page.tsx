@@ -7,7 +7,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { ExportExcelButton } from "@/components/ExportExcelButton";
 import { FileSpreadsheet, Download, FileText, CheckCircle2 } from "lucide-react";
 import { SessionUser } from "@/lib/auth";
-import { apiFetch } from "@/lib/api-client";
+import { apiFetch, requireSessionUser } from "@/lib/api-client";
 
 export default function AdminReportsPage() {
   const router = useRouter();
@@ -17,24 +17,8 @@ export default function AdminReportsPage() {
   useEffect(() => {
     const load = async () => {
       try {
-        let user: any = null;
-        try {
-          const meRes = await apiFetch("/api/auth/me");
-          if (meRes.ok) {
-            const meData = await meRes.json();
-            user = meData.user;
-          }
-        } catch (e) {}
-
-        if (!user && typeof window !== "undefined") {
-          const saved = (localStorage.getItem("ecofrais_user") || localStorage.getItem("schoolpay_user"));
-          if (saved) user = JSON.parse(saved);
-        }
-
-        if (!user) {
-          window.location.href = "/login";
-          return;
-        }
+        const user = await requireSessionUser("/login");
+        if (!user) return;
 
         setCurrentUser(user);
       } catch (err) {

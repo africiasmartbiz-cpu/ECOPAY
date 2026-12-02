@@ -33,24 +33,25 @@ export default function ReceiptPage({ params }: { params: { id: string } }) {
     fetchReceipt();
   }, [params.id]);
 
-  const handleBack = () => {
+  const handleBack = async () => {
     if (typeof window !== "undefined") {
       try {
-        const stored = localStorage.getItem("ecofrais_user") || (localStorage.getItem("ecofrais_user") || localStorage.getItem("schoolpay_user"));
-        if (stored) {
-          const u = JSON.parse(stored);
-          if (u.role === "DIRECTOR") { router.push("/director"); return; }
-          if (u.role === "ACCOUNTANT") { router.push("/accounting"); return; }
-          if (u.role === "ESTABLISHMENT_ADMIN") { router.push("/admin"); return; }
-          if (u.role === "PARENT") { router.push("/parent"); return; }
-          if (u.role === "SUPER_ADMIN") { router.push("/superadmin"); return; }
+        const meRes = await apiFetch("/api/auth/me");
+        if (meRes.ok) {
+          const meData = await meRes.json();
+          const u = meData?.user;
+          if (u?.role === "DIRECTOR") { router.push("/director"); return; }
+          if (u?.role === "ACCOUNTANT") { router.push("/accounting"); return; }
+          if (u?.role === "ESTABLISHMENT_ADMIN") { router.push("/admin"); return; }
+          if (u?.role === "PARENT") { router.push("/parent"); return; }
+          if (u?.role === "SUPER_ADMIN") { router.push("/superadmin"); return; }
         }
       } catch (e) {}
 
       if (document.referrer && document.referrer.includes(window.location.host)) {
         router.back();
       } else {
-        router.push("/accounting");
+        router.push("/login");
       }
     }
   };

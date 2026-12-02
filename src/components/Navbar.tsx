@@ -10,6 +10,7 @@ import {
   Menu
 } from "lucide-react";
 import { SessionUser, getRoleBadgeLabel } from "@/lib/auth";
+import { clearClientSession } from "@/lib/api-client";
 import { BrandLogo } from "@/components/BrandLogo";
 
 interface NavbarProps {
@@ -22,10 +23,7 @@ export function Navbar({ user }: NavbarProps) {
 
   const handleLogout = async () => {
     try {
-      if (typeof window !== "undefined") {
-        localStorage.removeItem("ecofrais_user");
-        localStorage.removeItem("schoolpay_user");
-      }
+      clearClientSession();
       await fetch("/api/auth/logout", { method: "POST" });
       window.location.href = "/login";
     } catch (error) {

@@ -7,7 +7,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { Layers, Users, Coins, Plus, CheckCircle2 } from "lucide-react";
 import { formatXOF } from "@/lib/formatters";
 import { SessionUser } from "@/lib/auth";
-import { apiFetch } from "@/lib/api-client";
+import { apiFetch, requireSessionUser } from "@/lib/api-client";
 import { ClassSelectorEffectifSection } from "@/components/ClassSelectorEffectifSection";
 
 export default function AdminClassesPage() {
@@ -19,24 +19,8 @@ export default function AdminClassesPage() {
   useEffect(() => {
     const load = async () => {
       try {
-        let user: any = null;
-        try {
-          const meRes = await apiFetch("/api/auth/me");
-          if (meRes.ok) {
-            const meData = await meRes.json();
-            user = meData.user;
-          }
-        } catch (e) {}
-
-        if (!user && typeof window !== "undefined") {
-          const saved = (localStorage.getItem("ecofrais_user") || localStorage.getItem("schoolpay_user"));
-          if (saved) user = JSON.parse(saved);
-        }
-
-        if (!user) {
-          window.location.href = "/login";
-          return;
-        }
+        const user = await requireSessionUser("/login");
+        if (!user) return;
 
         setCurrentUser(user);
 

@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { BrandLogo } from "@/components/BrandLogo";
+import { clearClientSession, markClientSessionActive } from "@/lib/api-client";
 import { 
   Smartphone, 
   ArrowRight, 
@@ -27,6 +28,10 @@ export default function ParentLoginPage() {
   const [code, setCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    clearClientSession();
+  }, []);
 
   // Données renvoyées par l'API
   const [parentInfo, setParentInfo] = useState<{
@@ -95,11 +100,8 @@ export default function ParentLoginPage() {
         return;
       }
 
-      // Sauvegarde dans le localStorage
-      if (typeof window !== "undefined") {
-        localStorage.setItem("ecofrais_user", JSON.stringify(data.user));
-        localStorage.setItem("schoolpay_user", JSON.stringify(data.user));
-      }
+      // Marquer la session active pour cet onglet uniquement
+      markClientSessionActive();
 
       // Redirection immédiate vers l'espace parent
       window.location.href = data.redirectUrl || "/parent";

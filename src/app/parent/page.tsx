@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import { formatXOF, formatDate, normalizeTogoPhone } from "@/lib/formatters";
 import { SessionUser } from "@/lib/auth";
-import { apiFetch } from "@/lib/api-client";
+import { apiFetch, requireSessionUser } from "@/lib/api-client";
 
 export default function ParentPage() {
   const router = useRouter();
@@ -45,24 +45,8 @@ export default function ParentPage() {
   useEffect(() => {
     const loadParentData = async () => {
       try {
-        let user: any = null;
-        try {
-          const meRes = await apiFetch("/api/auth/me");
-          if (meRes.ok) {
-            const meData = await meRes.json();
-            user = meData.user;
-          }
-        } catch (e) {}
-
-        if (!user && typeof window !== "undefined") {
-          const saved = localStorage.getItem("ecofrais_user") || (localStorage.getItem("ecofrais_user") || localStorage.getItem("schoolpay_user"));
-          if (saved) user = JSON.parse(saved);
-        }
-
-        if (!user) {
-          window.location.href = "/login";
-          return;
-        }
+        const user = await requireSessionUser("/parent/login");
+        if (!user) return;
 
         setCurrentUser(user);
 

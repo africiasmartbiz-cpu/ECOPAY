@@ -84,125 +84,9 @@ export async function POST(request: Request) {
       }
     }
 
-    // Si l'utilisateur n'existe toujours pas, gestion de l'auto-provisioning pour un autre établissement
-    if (!user) {
-      let est = null;
-      if (establishmentId && establishmentId !== "OTHER") {
-        est = db.getEstablishment(establishmentId);
-      }
-      if (!est && establishmentName) {
-        est = db.getEstablishmentByName(establishmentName);
-      }
-
-      // Si le nom d'établissement a été saisi et n'existe pas encore, le créer
-      if (!est && establishmentName && establishmentName.trim()) {
-        const tenantId = `tenant-${Date.now()}`;
-        const cleanPrefix = establishmentName.substring(0, 3).toUpperCase().replace(/[^A-Z]/g, "SCH") || "SCH";
-        const code = `${cleanPrefix}-${Math.floor(100 + Math.random() * 900)}`;
-
-        est = {
-          id: tenantId,
-          code,
-          name: establishmentName.trim(),
-          address: "Quartier Administratif",
-          city: "Lomé",
-          country: "Togo",
-          phone: "+228 90 12 34 56",
-          email: cleanEmail,
-          directorName: "Direction Établissement",
-          status: "ACTIVE" as const,
-          currency: "XOF",
-          timezone: "Africa/Lome",
-          createdAt: new Date().toISOString()
-        };
-        db.establishments.push(est);
-
-        // Sauvegarder aussi dans PostgreSQL
-        try {
-          await prisma.establishment.create({
-            data: {
-              id: est.id,
-              code: est.code,
-              name: est.name,
-              address: est.address,
-              city: est.city,
-              country: est.country,
-              phone: est.phone,
-              email: est.email,
-              directorName: est.directorName,
-              status: est.status,
-              currency: est.currency,
-              timezone: est.timezone
-            }
-          });
-        } catch (e) {
-          console.warn("Could not persist auto-provisioned establishment:", e);
-        }
-
-        // Créer les classes de base pour cette école
-        db.classes.push(
-          { id: `cls-${Date.now()}-1`, tenantId, name: "CP1 A", level: "PRIMAIRE", capacity: 35, monthlyTuition: 85000 },
-          { id: `cls-${Date.now()}-2`, tenantId, name: "CM2 A", level: "PRIMAIRE", capacity: 40, monthlyTuition: 95000 },
-          { id: `cls-${Date.now()}-3`, tenantId, name: "6ème A", level: "COLLEGE", capacity: 45, monthlyTuition: 100000 },
-          { id: `cls-${Date.now()}-4`, tenantId, name: "3ème B", level: "COLLEGE", capacity: 45, monthlyTuition: 115000 },
-          { id: `cls-${Date.now()}-5`, tenantId, name: "Terminale C", level: "LYCEE", capacity: 35, monthlyTuition: 125000 }
-        );
-      }
-
-      if (est) {
-        let role: UserRole = "DIRECTOR";
-        let fullName = "Directeur de l'Établissement";
-
-        if (cleanEmail.includes("comptable") || cleanEmail.includes("caisse")) {
-          role = "ACCOUNTANT";
-          fullName = "Comptable / Caisse";
-        } else if (cleanEmail.includes("admin")) {
-          role = "ESTABLISHMENT_ADMIN";
-          fullName = "Administrateur Scolaire";
-        } else if (cleanEmail.includes("parent")) {
-          role = "PARENT";
-          fullName = "Parent d'Élève";
-        }
-
-        const hashedPassword = await bcrypt.hash(cleanPassword, 10);
-
-        const newUser = {
-          id: `user-${Date.now()}`,
-          tenantId: est.id,
-          email: cleanEmail,
-          passwordHash: hashedPassword,
-          fullName,
-          phone: "+228 90 12 34 56",
-          role,
-          isActive: true,
-          createdAt: new Date().toISOString()
-        };
-        db.users.push(newUser);
-        user = newUser;
-
-        // Sauvegarder l'utilisateur dans PostgreSQL
-        try {
-          await prisma.user.create({
-            data: {
-              id: newUser.id,
-              tenantId: est.id,
-              email: cleanEmail,
-              passwordHash: hashedPassword,
-              fullName,
-              phone: newUser.phone,
-              role,
-              isActive: true
-            }
-          });
-        } catch (e) {
-          console.warn("Could not persist auto-provisioned user:", e);
-        }
-      }
-    }
-
     if (!user) {
       return NextResponse.json(
-        { error: "Compte introuvable. Veuillez vérifier votre adresse e-mail ou créer un compte." },
+        { error: "Compte introuvable. Veuillez vérifier votre adresse e-mail ou créer un compte dans l'onglet « Créer un compte »." },
         { status: 401 }
       );
     }
@@ -295,14 +179,14 @@ export async function POST(request: Request) {
       redirectUrl
     });
 
+    // Cookie de session temporaire : expire dès la fermeture du navigateur ou de l'application
     response.cookies.set({
       name: COOKIE_NAME,
       value: token,
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 7 // 7 jours
+      path: "/"
     });
 
     return response;
