@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-server";
-import { db } from "@/lib/db";
-import { formatXOF, formatDate } from "@/lib/formatters";
+import { prisma } from "@/lib/prisma";
+import { formatDate } from "@/lib/formatters";
+import { getStudentsFromDb, getPaymentsFromDb } from "@/lib/prisma-repo";
 
 export async function GET(request: Request) {
   const user = await getCurrentUser();
@@ -13,19 +14,23 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Accès refusé" }, { status: 403 });
   }
 
-  const tenantId = user.tenantId || (user.role === "SUPER_ADMIN" ? (db.establishments[0]?.id || null) : null);
+  let tenantId = user.tenantId;
+  if (!tenantId && user.role === "SUPER_ADMIN") {
+    const firstEst = await prisma.establishment.findFirst({ select: { id: true } });
+    tenantId = firstEst?.id || null;
+  }
   if (!tenantId) {
     return NextResponse.json({ error: "Aucun établissement associé" }, { status: 400 });
   }
 
-  const est = db.getEstablishment(tenantId);
+  const est = await prisma.establishment.findUnique({ where: { id: tenantId } });
   const schoolPrefix = est?.name ? est.name.replace(/[^a-zA-Z0-9]/g, "_").toLowerCase() : "ecofrais";
 
   const { searchParams } = new URL(request.url);
   const type = searchParams.get("type") || "students";
 
   if (type === "students") {
-    const rawStudents = db.getStudents(tenantId);
+    const rawStudents = await getStudentsFromDb(tenantId);
     const students = rawStudents.map(s => ({
       Matricule: s.matricule,
       Nom: s.lastName,
@@ -40,14 +45,14 @@ export async function GET(request: Request) {
       Statut: s.status === "PAID" ? "Soldé" : s.status === "PARTIAL" ? "Partiel" : "En retard"
     }));
 
-    return NextResponse.json({ 
-      data: students, 
-      filename: `${schoolPrefix}_eleves_${Date.now()}` 
+    return NextResponse.json({
+      data: students,
+      filename: `${schoolPrefix}_eleves_${Date.now()}`
     });
   }
 
   if (type === "payments") {
-    const rawPayments = db.getPayments(tenantId);
+    const rawPayments = await getPaymentsFromDb(tenantId);
     const payments = rawPayments.map(p => ({
       "N° Reçu": p.receiptNumber,
       Date: formatDate(p.paymentDate),
@@ -62,14 +67,14 @@ export async function GET(request: Request) {
       Statut: p.status
     }));
 
-    return NextResponse.json({ 
-      data: payments, 
-      filename: `${schoolPrefix}_journal_caisse_${Date.now()}` 
+    return NextResponse.json({
+      data: payments,
+      filename: `${schoolPrefix}_journal_caisse_${Date.now()}`
     });
   }
 
   if (type === "debts") {
-    const rawDebts = db.getStudents(tenantId).filter(s => s.balanceRemaining > 0);
+    const rawDebts = (await getStudentsFromDb(tenantId)).filter(s => s.balanceRemaining > 0);
     const debts = rawDebts.map(s => ({
       Matricule: s.matricule,
       Élève: `${s.lastName} ${s.firstName}`,
@@ -82,9 +87,9 @@ export async function GET(request: Request) {
       Statut: s.status === "PARTIAL" ? "Paiement Partiel" : "Impayé Total"
     }));
 
-    return NextResponse.json({ 
-      data: debts, 
-      filename: `${schoolPrefix}_impayes_recouvrement_${Date.now()}` 
+    return NextResponse.json({
+      data: debts,
+      filename: `${schoolPrefix}_impayes_recouvrement_${Date.now()}`
     });
   }
 

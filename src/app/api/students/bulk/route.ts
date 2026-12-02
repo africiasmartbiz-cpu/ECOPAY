@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-server";
-import { db } from "@/lib/db";
+import { prisma } from "@/lib/prisma";
+import { bulkCreateStudentsInDb } from "@/lib/prisma-repo";
 
 export async function POST(request: Request) {
   try {
@@ -16,7 +17,11 @@ export async function POST(request: Request) {
       );
     }
 
-    const tenantId = user.tenantId || (user.role === "SUPER_ADMIN" ? (db.establishments[0]?.id || null) : null);
+    let tenantId = user.tenantId;
+    if (!tenantId && user.role === "SUPER_ADMIN") {
+      const firstEst = await prisma.establishment.findFirst({ select: { id: true } });
+      tenantId = firstEst?.id || null;
+    }
     if (!tenantId) {
       return NextResponse.json({ error: "Aucun établissement associé" }, { status: 400 });
     }
@@ -59,7 +64,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = db.bulkAddStudents(tenantId, sanitizedStudents);
+    const result = await bulkCreateStudentsInDb(tenantId, sanitizedStudents);
 
     return NextResponse.json({
       success: true,

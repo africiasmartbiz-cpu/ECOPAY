@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-server";
-import { db } from "@/lib/db";
+import { prisma } from "@/lib/prisma";
+import { getStudentsFromDb, createStudentInDb } from "@/lib/prisma-repo";
 
 export async function GET(request: Request) {
   const user = await getCurrentUser();
@@ -14,32 +15,26 @@ export async function GET(request: Request) {
   }
 
   const { searchParams } = new URL(request.url);
-  const search = searchParams.get("search")?.toLowerCase();
+  const search = searchParams.get("search");
   const classId = searchParams.get("classId");
 
-  // Déterminer le tenantId : strictement celui de la session
-  const tenantId = user.tenantId;
+  let tenantId = user.tenantId;
+  if (!tenantId && user.role === "SUPER_ADMIN") {
+    const firstEst = await prisma.establishment.findFirst({ select: { id: true } });
+    tenantId = firstEst?.id || null;
+  }
+
   if (!tenantId) {
-    return NextResponse.json({ error: "Aucun établissement associé" }, { status: 400 });
+    return NextResponse.json({ students: [] });
   }
 
-  let students = db.getStudents(tenantId);
-
-  if (search) {
-    students = students.filter(
-      s =>
-        s.firstName.toLowerCase().includes(search) ||
-        s.lastName.toLowerCase().includes(search) ||
-        s.matricule.toLowerCase().includes(search) ||
-        s.parentName.toLowerCase().includes(search)
-    );
+  try {
+    const students = await getStudentsFromDb(tenantId, search, classId);
+    return NextResponse.json({ students });
+  } catch (error: any) {
+    console.error("GET /api/students error:", error);
+    return NextResponse.json({ error: "Erreur lors de la récupération des élèves" }, { status: 500 });
   }
-
-  if (classId) {
-    students = students.filter(s => s.classId === classId);
-  }
-
-  return NextResponse.json({ students });
 }
 
 export async function POST(request: Request) {
@@ -56,7 +51,11 @@ export async function POST(request: Request) {
     );
   }
 
-  const tenantId = user.tenantId || db.establishments[0]?.id;
+  let tenantId = user.tenantId;
+  if (!tenantId && user.role === "SUPER_ADMIN") {
+    const firstEst = await prisma.establishment.findFirst({ select: { id: true } });
+    tenantId = firstEst?.id || null;
+  }
   if (!tenantId) {
     return NextResponse.json({ error: "Aucun établissement actif" }, { status: 400 });
   }
@@ -72,11 +71,11 @@ export async function POST(request: Request) {
       );
     }
 
-    const newStudent = db.addStudent({
+    const newStudent = await createStudentInDb({
       tenantId,
       firstName,
       lastName,
-      gender: gender || "M",
+      gender: gender === "F" ? "F" : "M",
       birthDate: birthDate || "2015-01-01",
       birthPlace: birthPlace || "Lomé",
       classId,
@@ -88,6 +87,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, student: newStudent });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message || "Erreur serveur" }, { status: 500 });
+    console.error("POST /api/students error:", error);
+    return NextResponse.json({ error: error.message || "Erreur serveur lors de l'inscription" }, { status: 500 });
   }
 }

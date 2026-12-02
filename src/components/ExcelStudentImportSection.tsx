@@ -47,10 +47,10 @@ const DEFAULT_EMPTY_ROW = (index: number, defaultYear: string = "2024-2025", def
   lastName: "",
   firstName: "",
   gender: "M",
-  birthDate: "2013-05-10",
+  birthDate: "",
   parentName: "",
-  parentPhone: "+228 90 ",
-  tuitionAmount: 105000
+  parentPhone: "",
+  tuitionAmount: 0
 });
 
 export function ExcelStudentImportSection({ onImportSuccess }: { onImportSuccess?: () => void }) {
@@ -58,44 +58,7 @@ export function ExcelStudentImportSection({ onImportSuccess }: { onImportSuccess
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [filterClass, setFilterClass] = useState<string>("ALL");
 
-  const [rows, setRows] = useState<StudentRow[]>([
-    {
-      id: "row-1",
-      className: "6ème A",
-      academicYear: "2024-2025",
-      lastName: "KOUDOSSOU",
-      firstName: "Mawuli David",
-      gender: "M",
-      birthDate: "2012-04-15",
-      parentName: "M. KOUDOSSOU Mawuena",
-      parentPhone: "+228 90 11 22 33",
-      tuitionAmount: 105000
-    },
-    {
-      id: "row-2",
-      className: "6ème A",
-      academicYear: "2024-2025",
-      lastName: "AMEGASSI",
-      firstName: "Afiwa Gracia",
-      gender: "F",
-      birthDate: "2012-08-20",
-      parentName: "Mme AMEGASSI Akofa",
-      parentPhone: "+228 91 33 44 55",
-      tuitionAmount: 105000
-    },
-    {
-      id: "row-3",
-      className: "6ème B",
-      academicYear: "2024-2025",
-      lastName: "DOSSEH",
-      firstName: "Koffi Samuel",
-      gender: "M",
-      birthDate: "2012-11-05",
-      parentName: "M. DOSSEH Jean-Paul",
-      parentPhone: "+228 92 55 66 77",
-      tuitionAmount: 105000
-    }
-  ]);
+  const [rows, setRows] = useState<StudentRow[]>([]);
 
   const [classesList, setClassesList] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -289,9 +252,9 @@ export function ExcelStudentImportSection({ onImportSuccess }: { onImportSuccess
           const rawGender = String(row["Sexe"] || row["sexe"] || row["Genre"] || "M").toUpperCase().trim();
           const gender: "M" | "F" = rawGender.startsWith("F") ? "F" : "M";
           const birthDate = row["Date_Naissance"] || row["Date de naissance"] || row["Naissance"] || "2013-05-10";
-          const parentName = row["Nom_Parent"] || row["Parent"] || row["Tuteur"] || `Parent de ${lastName}`;
-          const parentPhone = row["Telephone_Parent"] || row["Telephone"] || row["Phone"] || "+228 90 00 00 00";
-          const tuitionAmount = Number(row["Scolarite_Annuelle"] || row["Scolarite"] || row["Montant"] || 105000);
+          const parentName = row["Nom_Parent"] || row["Parent"] || row["Tuteur"] || "";
+          const parentPhone = row["Telephone_Parent"] || row["Telephone"] || row["Phone"] || "";
+          const tuitionAmount = Number(row["Scolarite_Annuelle"] || row["Scolarite"] || row["Montant"] || 0);
 
           return {
             id: `excel-row-${Date.now()}-${idx}`,
@@ -355,7 +318,7 @@ export function ExcelStudentImportSection({ onImportSuccess }: { onImportSuccess
           let firstName = "";
           let gender: "M" | "F" = "M";
           let parentName = "";
-          let parentPhone = "+228 90 12 34 56";
+          let parentPhone = "";
 
           // Détection intelligente selon le contenu de la 1ère colonne
           const isClassFirst = firstPart.match(/^(CP|CE|CM|6|5|4|3|2|1|Term|Sec|Prem)/i);
@@ -367,8 +330,8 @@ export function ExcelStudentImportSection({ onImportSuccess }: { onImportSuccess
             lastName = parts[2]?.trim() || "";
             firstName = parts[3]?.trim() || "";
             gender = parts[4]?.toUpperCase().startsWith("F") ? "F" : "M";
-            parentName = parts[5]?.trim() || `Parent de ${lastName}`;
-            parentPhone = parts[6]?.trim() || "+228 90 00 00 00";
+            parentName = parts[5]?.trim() || "";
+            parentPhone = parts[6]?.trim() || "";
           } else if (isClassFirst) {
             className = firstPart;
             // 2ème colonne : soit année soit nom
@@ -377,22 +340,22 @@ export function ExcelStudentImportSection({ onImportSuccess }: { onImportSuccess
               lastName = parts[2]?.trim() || "";
               firstName = parts[3]?.trim() || "";
               gender = parts[4]?.toUpperCase().startsWith("F") ? "F" : "M";
-              parentName = parts[5]?.trim() || `Parent de ${lastName}`;
-              parentPhone = parts[6]?.trim() || "+228 90 00 00 00";
+              parentName = parts[5]?.trim() || "";
+              parentPhone = parts[6]?.trim() || "";
             } else {
               lastName = secondPart;
               firstName = parts[2]?.trim() || "";
               gender = parts[3]?.toUpperCase().startsWith("F") ? "F" : "M";
-              parentName = parts[4]?.trim() || `Parent de ${lastName}`;
-              parentPhone = parts[5]?.trim() || "+228 90 00 00 00";
+              parentName = parts[4]?.trim() || "";
+              parentPhone = parts[5]?.trim() || "";
             }
           } else {
             lastName = firstPart;
             firstName = secondPart;
             className = parts[2]?.trim() || "6ème A";
             gender = parts[3]?.toUpperCase().startsWith("F") ? "F" : "M";
-            parentName = parts[4]?.trim() || `Parent de ${lastName}`;
-            parentPhone = parts[5]?.trim() || "+228 90 00 00 00";
+            parentName = parts[4]?.trim() || "";
+            parentPhone = parts[5]?.trim() || "";
           }
 
           if (lastName || firstName) {

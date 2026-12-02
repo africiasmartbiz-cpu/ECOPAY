@@ -46,7 +46,7 @@ export default function AdminProfilePage() {
   const [role, setRole] = useState<UserRole>("DIRECTOR");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [phone, setPhone] = useState("+228 ");
+  const [phone, setPhone] = useState("");
   const [profileSubmitting, setProfileSubmitting] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
@@ -63,7 +63,7 @@ export default function AdminProfilePage() {
   const [alertSuccess, setAlertSuccess] = useState<string | null>(null);
 
   // Numéro WhatsApp officiel de l'établissement (pour les réclamations et versements parents)
-  const [schoolPhone, setSchoolPhone] = useState("+228 ");
+  const [schoolPhone, setSchoolPhone] = useState("");
   const [schoolPhoneSubmitting, setSchoolPhoneSubmitting] = useState(false);
   const [schoolPhoneSuccess, setSchoolPhoneSuccess] = useState<string | null>(null);
   const [schoolPhoneError, setSchoolPhoneError] = useState<string | null>(null);

@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-server";
-import { db } from "@/lib/db";
-import { 
-  WHATSAPP_TEMPLATES, 
-  TemplateType, 
-  compileWhatsAppMessage, 
-  generateWhatsAppClickToChatUrl, 
-  WhatsAppContext 
+import { prisma } from "@/lib/prisma";
+import { getStudentByIdFromDb } from "@/lib/prisma-repo";
+import {
+  WHATSAPP_TEMPLATES,
+  TemplateType,
+  compileWhatsAppMessage,
+  generateWhatsAppClickToChatUrl,
+  WhatsAppContext
 } from "@/lib/whatsapp";
 
 export async function POST(request: Request) {
@@ -28,13 +29,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Identifiant de l'élève requis." }, { status: 400 });
     }
 
-    const student = db.getStudentById(studentId, tenantId);
+    const student = await getStudentByIdFromDb(studentId, tenantId);
     if (!student) {
       return NextResponse.json({ error: "Élève introuvable dans votre établissement." }, { status: 404 });
     }
 
-    const est = db.getEstablishment(tenantId);
-    const invoice = db.invoices.find(inv => inv.studentId === student.id && inv.tenantId === tenantId);
+    const est = await prisma.establishment.findUnique({ where: { id: tenantId } });
+    const invoice = await prisma.studentInvoice.findFirst({
+      where: { studentId: student.id, tenantId },
+      orderBy: { createdAt: "desc" }
+    });
 
     const context: WhatsAppContext = {
       studentName: `${student.lastName} ${student.firstName}`,
@@ -59,18 +63,21 @@ export async function POST(request: Request) {
       compiledMessage
     );
 
-    // Journalisation de la préparation WhatsApp (sans prétendre à un envoi automatique non confirmé)
-    db.logNotification({
-      tenantId,
-      studentId: student.id,
-      studentName: `${student.lastName} ${student.firstName}`,
-      recipientPhone: normalizedPhone || student.parentPhone,
-      channel: "WHATSAPP_CLICK",
-      templateCode: templateType,
-      content: compiledMessage,
-      status: "PREPARED",
-      sentByName: user.fullName
-    });
+    // Journalisation de la préparation WhatsApp dans PostgreSQL
+    try {
+      await prisma.notificationLog.create({
+        data: {
+          tenantId,
+          studentId: student.id,
+          recipientPhone: normalizedPhone || student.parentPhone,
+          channel: "WHATSAPP_CLICK",
+          templateCode: templateType,
+          content: compiledMessage,
+          status: "PREPARED",
+          sentByUserId: user.id
+        }
+      });
+    } catch (e) {}
 
     return NextResponse.json({
       success: true,

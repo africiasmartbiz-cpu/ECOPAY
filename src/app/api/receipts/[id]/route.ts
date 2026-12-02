@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-server";
-import { db } from "@/lib/db";
+import { getPaymentByIdFromDb } from "@/lib/prisma-repo";
 
 export async function GET(
   request: Request,
@@ -12,7 +12,7 @@ export async function GET(
   }
 
   const paymentId = params.id;
-  const payment = db.getPaymentById(paymentId, user.tenantId);
+  const payment = await getPaymentByIdFromDb(paymentId, user.tenantId);
 
   if (!payment) {
     return NextResponse.json({ error: "Reçu de paiement introuvable" }, { status: 404 });
@@ -20,8 +20,7 @@ export async function GET(
 
   // Si c'est un parent, vérifier qu'il s'agit bien de son enfant
   if (user.role === "PARENT" && user.parentId) {
-    const student = db.students.find(s => s.id === payment.studentId);
-    if (!student || student.parentId !== user.parentId) {
+    if (payment.parentId !== user.parentId) {
       return NextResponse.json({ error: "Accès refusé à ce reçu" }, { status: 403 });
     }
   }

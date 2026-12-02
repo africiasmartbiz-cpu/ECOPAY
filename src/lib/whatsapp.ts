@@ -79,19 +79,23 @@ export function compileWhatsAppMessage(templateText: string, ctx: WhatsAppContex
   message = message.replace(/\[NOM_ETABLISSEMENT\]/g, ctx.schoolName || "ECO & FRAIS");
   message = message.replace(/\[NUMERO_RECU\]/g, ctx.receiptNumber || "N/A");
 
-  if (ctx.merchantInfo && ctx.merchantInfo.enabled) {
+  const hasTmoney = Boolean(ctx.merchantInfo?.tmoney && ctx.merchantInfo.tmoney.trim());
+  const hasFlooz = Boolean(ctx.merchantInfo?.flooz && ctx.merchantInfo.flooz.trim());
+  const hasRib = Boolean(ctx.merchantInfo?.rib && ctx.merchantInfo.rib.trim());
+
+  if (ctx.merchantInfo && ctx.merchantInfo.enabled && (hasTmoney || hasFlooz || hasRib)) {
     let merchantBlock = "\n\n💳 *Coordonnées de paiement Mobile Money de l'école :*";
-    if (ctx.merchantInfo.tmoney) {
-      merchantBlock += `\n• TMoney : *${ctx.merchantInfo.tmoney}*`;
+    if (hasTmoney) {
+      merchantBlock += `\n• TMoney : *${ctx.merchantInfo.tmoney!.trim()}*`;
     }
-    if (ctx.merchantInfo.flooz) {
-      merchantBlock += `\n• Flooz : *${ctx.merchantInfo.flooz}*`;
+    if (hasFlooz) {
+      merchantBlock += `\n• Flooz : *${ctx.merchantInfo.flooz!.trim()}*`;
     }
-    if (ctx.merchantInfo.accountName) {
-      merchantBlock += `\n• Titulaire : ${ctx.merchantInfo.accountName}`;
+    if (ctx.merchantInfo.accountName && ctx.merchantInfo.accountName.trim()) {
+      merchantBlock += `\n• Titulaire : ${ctx.merchantInfo.accountName.trim()}`;
     }
-    if (ctx.merchantInfo.rib) {
-      merchantBlock += `\n• Compte bancaire : ${ctx.merchantInfo.rib}`;
+    if (hasRib) {
+      merchantBlock += `\n• Compte bancaire : ${ctx.merchantInfo.rib!.trim()}`;
     }
     merchantBlock += "\n_⚠️ Indiquez le nom & matricule de l'élève en référence du transfert._";
 

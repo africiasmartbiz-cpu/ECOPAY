@@ -1,23 +1,34 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-server";
-import { db } from "@/lib/db";
+import { prisma } from "@/lib/prisma";
+import { getPaymentsFromDb, processPaymentInDb } from "@/lib/prisma-repo";
 
-export async function GET(request: Request) {
+export async function GET() {
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
   }
 
-  const tenantId = user.tenantId || db.establishments[0]?.id;
+  let tenantId = user.tenantId;
+  if (!tenantId && user.role === "SUPER_ADMIN") {
+    const firstEst = await prisma.establishment.findFirst({ select: { id: true } });
+    tenantId = firstEst?.id || null;
+  }
+
   if (!tenantId) {
     return NextResponse.json({ payments: [] });
   }
-  const payments = db.getPayments(tenantId);
 
-  return NextResponse.json({
-    success: true,
-    payments
-  });
+  try {
+    const payments = await getPaymentsFromDb(tenantId);
+    return NextResponse.json({
+      success: true,
+      payments
+    });
+  } catch (error: any) {
+    console.error("GET /api/payments error:", error);
+    return NextResponse.json({ error: "Erreur lors de la récupération des paiements" }, { status: 500 });
+  }
 }
 
 export async function POST(request: Request) {
@@ -66,7 +77,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = db.processPayment({
+    const result = await processPaymentInDb({
       tenantId,
       studentId,
       amount: parsedAmount,

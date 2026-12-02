@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-server";
-import { db } from "@/lib/db";
 import { prisma } from "@/lib/prisma";
+import { getParentChildrenFromDb } from "@/lib/prisma-repo";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -16,11 +16,12 @@ export async function GET() {
     return NextResponse.json({ error: "Profil parent non rattaché." }, { status: 400 });
   }
 
-  const children = db.getParentChildren(parentId, tenantId);
-  let establishment: any = db.getEstablishment(tenantId);
+  let children: any[] = [];
+  let establishment: any = null;
 
-  // Recherche dans PostgreSQL pour garantir d'avoir l'établissement réel et son numéro de téléphone
   try {
+    children = await getParentChildrenFromDb(parentId, tenantId);
+
     const dbEst = await prisma.establishment.findUnique({
       where: { id: tenantId }
     });
@@ -33,23 +34,15 @@ export async function GET() {
         address: dbEst.address,
         city: dbEst.city,
         country: dbEst.country,
-        phone: dbEst.phone || establishment?.phone || "+228 90 12 34 56",
+        phone: dbEst.phone || "",
         email: dbEst.email,
         directorName: dbEst.directorName,
         status: dbEst.status,
         currency: dbEst.currency,
         timezone: dbEst.timezone
       };
-
-      // Mettre à jour le cache mémoire
-      const memEst = db.getEstablishment(tenantId);
-      if (memEst) {
-        memEst.phone = establishment.phone;
-        memEst.name = establishment.name;
-      }
     }
 
-    // Si le numéro de téléphone de l'école est toujours générique, chercher si un compte comptable/caisse ou directeur a renseigné un numéro WhatsApp
     if (!establishment?.phone || establishment.phone.includes("90 12 34 56")) {
       const staffWithPhone = await prisma.user.findFirst({
         where: {
@@ -57,17 +50,15 @@ export async function GET() {
           phone: { not: null },
           isActive: true
         },
-        orderBy: { role: "asc" } // ACCOUNTANT, DIRECTOR, ESTABLISHMENT_ADMIN
+        orderBy: { role: "asc" }
       });
 
-      if (staffWithPhone?.phone) {
+      if (staffWithPhone?.phone && establishment) {
         establishment.phone = staffWithPhone.phone;
-        const memEst = db.getEstablishment(tenantId);
-        if (memEst) memEst.phone = staffWithPhone.phone;
       }
     }
   } catch (e) {
-    console.warn("Could not fetch establishment from Prisma:", e);
+    console.error("Could not fetch parent children/establishment from Prisma:", e);
   }
 
   return NextResponse.json({

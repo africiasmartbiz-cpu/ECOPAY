@@ -1,6 +1,16 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-server";
-import { db } from "@/lib/db";
+import { prisma } from "@/lib/prisma";
+import { getAlertsFromDb, createAlertInDb, resolveAlertInDb } from "@/lib/prisma-repo";
+
+async function resolveTenantId(user: { tenantId: string | null; role: string }) {
+  if (user.tenantId) return user.tenantId;
+  if (user.role === "SUPER_ADMIN") {
+    const firstEst = await prisma.establishment.findFirst({ select: { id: true } });
+    return firstEst?.id || null;
+  }
+  return null;
+}
 
 export async function GET(request: Request) {
   try {
@@ -9,7 +19,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
     }
 
-    const tenantId = user.tenantId || (user.role === "SUPER_ADMIN" ? (db.establishments[0]?.id || null) : null);
+    const tenantId = await resolveTenantId(user);
     if (!tenantId) {
       return NextResponse.json({ error: "Aucun établissement associé" }, { status: 400 });
     }
@@ -17,9 +27,10 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const roleParam = searchParams.get("role") || user.role;
 
-    const alerts = db.getAlerts(tenantId, roleParam);
+    const alerts = await getAlertsFromDb(tenantId, roleParam);
     return NextResponse.json({ success: true, alerts });
   } catch (error) {
+    console.error("GET /api/alerts error:", error);
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
   }
 }
@@ -31,12 +42,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
     }
 
-    // Seul le personnel de gestion (notamment l'administrateur d'école) peut signaler un problème
     if (user.role !== "ESTABLISHMENT_ADMIN" && user.role !== "SUPER_ADMIN" && user.role !== "DIRECTOR" && user.role !== "ACCOUNTANT") {
       return NextResponse.json({ error: "Action non autorisée" }, { status: 403 });
     }
 
-    const tenantId = user.tenantId || (user.role === "SUPER_ADMIN" ? (db.establishments[0]?.id || null) : null);
+    const tenantId = await resolveTenantId(user);
     if (!tenantId) {
       return NextResponse.json({ error: "Aucun établissement associé" }, { status: 400 });
     }
@@ -61,7 +71,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Catégorie d'anomalie invalide" }, { status: 400 });
     }
 
-    const alert = db.createAlert({
+    const alert = await createAlertInDb({
       tenantId,
       creatorId: user.id,
       creatorName: `${user.fullName} (${user.role === "ESTABLISHMENT_ADMIN" ? "Admin" : user.role})`,
@@ -74,6 +84,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, alert });
   } catch (error: any) {
+    console.error("POST /api/alerts error:", error);
     return NextResponse.json({ error: error?.message || "Erreur enregistrement alerte" }, { status: 500 });
   }
 }
@@ -92,13 +103,14 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Paramètres manquants ou invalides" }, { status: 400 });
     }
 
-    const resolved = db.resolveAlert(id, `${user.fullName} (${user.role})`);
+    const resolved = await resolveAlertInDb(id, `${user.fullName} (${user.role})`);
     if (!resolved) {
       return NextResponse.json({ error: "Alerte introuvable" }, { status: 404 });
     }
 
     return NextResponse.json({ success: true, alert: resolved });
   } catch (error: any) {
+    console.error("PATCH /api/alerts error:", error);
     return NextResponse.json({ error: error?.message || "Erreur mise à jour alerte" }, { status: 500 });
   }
 }

@@ -1,6 +1,22 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-server";
-import { db } from "@/lib/db";
+import { prisma } from "@/lib/prisma";
+import {
+  getClassesFromDb,
+  createClassInDb,
+  batchCreateClassesInDb,
+  updateClassInDb,
+  deleteClassInDb
+} from "@/lib/prisma-repo";
+
+async function resolveTenantId(user: { tenantId: string | null; role: string }) {
+  if (user.tenantId) return user.tenantId;
+  if (user.role === "SUPER_ADMIN") {
+    const firstEst = await prisma.establishment.findFirst({ select: { id: true } });
+    return firstEst?.id || null;
+  }
+  return null;
+}
 
 export async function GET() {
   try {
@@ -9,14 +25,15 @@ export async function GET() {
       return NextResponse.json({ error: "Non autorisé" }, { status: 401 });
     }
 
-    const tenantId = user.tenantId || (user.role === "SUPER_ADMIN" ? (db.establishments[0]?.id || null) : null);
+    const tenantId = await resolveTenantId(user);
     if (!tenantId) {
       return NextResponse.json({ error: "Aucun établissement associé" }, { status: 400 });
     }
 
-    const classes = db.getClasses(tenantId);
+    const classes = await getClassesFromDb(tenantId);
     return NextResponse.json({ success: true, classes });
   } catch (error) {
+    console.error("GET /api/classes error:", error);
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
   }
 }
@@ -32,7 +49,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Action réservée aux directeurs et administrateurs" }, { status: 403 });
     }
 
-    const tenantId = user.tenantId || (user.role === "SUPER_ADMIN" ? (db.establishments[0]?.id || null) : null);
+    const tenantId = await resolveTenantId(user);
     if (!tenantId) {
       return NextResponse.json({ error: "Aucun établissement associé" }, { status: 400 });
     }
@@ -42,15 +59,16 @@ export async function POST(request: Request) {
 
     // Mode Assistant par lot (ex: 6ème A, 6ème B, 6ème C)
     if (mode === "BATCH" && levelName && divisions && Array.isArray(divisions)) {
-      const created = db.batchAddClasses(
+      const created = await batchCreateClassesInDb(
         tenantId,
         levelName,
         levelCategory || "COLLEGE",
         divisions,
         Number(capacityPerClass) || 45,
-        Number(tuition)
+        tuition ? Number(tuition) : undefined
       );
-      return NextResponse.json({ success: true, created, classes: db.getClasses(tenantId) });
+      const classes = await getClassesFromDb(tenantId);
+      return NextResponse.json({ success: true, created, classes });
     }
 
     // Mode Classe unique
@@ -58,15 +76,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Le nom et le niveau de la classe sont requis." }, { status: 400 });
     }
 
-    const newClass = db.addClass(tenantId, {
+    const newClass = await createClassInDb(tenantId, {
       name,
       level,
       capacity: Number(capacity) || 45,
       monthlyTuition: Number(monthlyTuition) || 95000
     });
 
-    return NextResponse.json({ success: true, class: newClass, classes: db.getClasses(tenantId) });
+    const classes = await getClassesFromDb(tenantId);
+    return NextResponse.json({ success: true, class: newClass, classes });
   } catch (error: any) {
+    console.error("POST /api/classes error:", error);
     return NextResponse.json({ error: error?.message || "Erreur création classe" }, { status: 500 });
   }
 }
@@ -82,7 +102,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Action réservée aux directeurs et administrateurs" }, { status: 403 });
     }
 
-    const tenantId = user.tenantId || (user.role === "SUPER_ADMIN" ? (db.establishments[0]?.id || null) : null);
+    const tenantId = await resolveTenantId(user);
     if (!tenantId) {
       return NextResponse.json({ error: "Aucun établissement associé" }, { status: 400 });
     }
@@ -94,7 +114,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "ID de classe manquant" }, { status: 400 });
     }
 
-    const updated = db.updateClass(tenantId, id, {
+    const updated = await updateClassInDb(tenantId, id, {
       name,
       level,
       capacity: capacity !== undefined ? Number(capacity) : undefined,
@@ -105,8 +125,10 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Classe introuvable" }, { status: 404 });
     }
 
-    return NextResponse.json({ success: true, class: updated, classes: db.getClasses(tenantId) });
+    const classes = await getClassesFromDb(tenantId);
+    return NextResponse.json({ success: true, class: updated, classes });
   } catch (error: any) {
+    console.error("PATCH /api/classes error:", error);
     return NextResponse.json({ error: error?.message || "Erreur mise à jour classe" }, { status: 500 });
   }
 }
@@ -122,7 +144,7 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: "Action réservée aux directeurs et administrateurs" }, { status: 403 });
     }
 
-    const tenantId = user.tenantId || (user.role === "SUPER_ADMIN" ? (db.establishments[0]?.id || null) : null);
+    const tenantId = await resolveTenantId(user);
     if (!tenantId) {
       return NextResponse.json({ error: "Aucun établissement associé" }, { status: 400 });
     }
@@ -133,9 +155,11 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: "ID manquant" }, { status: 400 });
     }
 
-    const deleted = db.deleteClass(tenantId, id);
-    return NextResponse.json({ success: deleted, classes: db.getClasses(tenantId) });
+    const deleted = await deleteClassInDb(tenantId, id);
+    const classes = await getClassesFromDb(tenantId);
+    return NextResponse.json({ success: deleted, classes });
   } catch (error) {
+    console.error("DELETE /api/classes error:", error);
     return NextResponse.json({ error: "Erreur suppression classe" }, { status: 500 });
   }
 }
