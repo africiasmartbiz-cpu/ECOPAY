@@ -26,8 +26,11 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const roleParam = searchParams.get("role") || user.role;
+    const effectiveScopeRole =
+      roleParam === "DIRECTOR" || roleParam === "ACCOUNTANT" ? roleParam : user.role;
+    const viewerKey = `${effectiveScopeRole}:${user.id}`;
 
-    const alerts = await getAlertsFromDb(tenantId, roleParam);
+    const alerts = await getAlertsFromDb(tenantId, roleParam, viewerKey);
     return NextResponse.json({ success: true, alerts });
   } catch (error) {
     console.error("GET /api/alerts error:", error);
@@ -133,6 +136,7 @@ export async function DELETE(request: Request) {
 
     const { searchParams } = new URL(request.url);
     let id = searchParams.get("id");
+    const roleParam = searchParams.get("role");
     if (!id) {
       try {
         const body = await request.json();
@@ -144,7 +148,11 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: "Identifiant du message d'alerte manquant" }, { status: 400 });
     }
 
-    const deleted = await deleteAlertInDb(id, tenantId);
+    const effectiveScopeRole =
+      roleParam === "DIRECTOR" || roleParam === "ACCOUNTANT" ? roleParam : user.role;
+    const viewerKey = `${effectiveScopeRole}:${user.id}`;
+
+    const deleted = await deleteAlertInDb(id, tenantId, viewerKey);
     if (!deleted) {
       return NextResponse.json({ error: "Message d'alerte introuvable" }, { status: 404 });
     }

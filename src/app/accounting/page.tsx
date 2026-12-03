@@ -89,7 +89,7 @@ export default function AccountingPage() {
   const handleDeleteAlert = async (id: string) => {
     if (!confirm("Voulez-vous vraiment supprimer ce message d'alerte ?")) return;
     try {
-      const res = await apiFetch(`/api/alerts?id=${encodeURIComponent(id)}`, {
+      const res = await apiFetch(`/api/alerts?id=${encodeURIComponent(id)}&role=ACCOUNTANT`, {
         method: "DELETE"
       });
       if (res.ok) {

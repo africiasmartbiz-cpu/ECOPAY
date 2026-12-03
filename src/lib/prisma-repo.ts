@@ -1071,7 +1071,7 @@ export async function deleteFeeInDb(tenantId: string, feeId: string): Promise<bo
   return res.count > 0;
 }
 
-export async function getAlertsFromDb(tenantId: string, role?: string): Promise<InternalAlertData[]> {
+export async function getAlertsFromDb(tenantId: string, role?: string, viewerKey?: string): Promise<InternalAlertData[]> {
   const logs = await prisma.auditLog.findMany({
     where: { tenantId, entityType: "INTERNAL_ALERT" },
     orderBy: { createdAt: "desc" }
@@ -1081,7 +1081,11 @@ export async function getAlertsFromDb(tenantId: string, role?: string): Promise<
   for (const log of logs) {
     if (!log.details) continue;
     try {
-      all.push(JSON.parse(log.details) as InternalAlertData);
+      const parsed = JSON.parse(log.details) as InternalAlertData;
+      if (viewerKey && Array.isArray(parsed.deletedFor) && parsed.deletedFor.includes(viewerKey)) {
+        continue;
+      }
+      all.push(parsed);
     } catch (e) {}
   }
 
@@ -1154,9 +1158,29 @@ export async function resolveAlertInDb(alertId: string, resolvedByName: string):
   return parsed;
 }
 
-export async function deleteAlertInDb(alertId: string, tenantId: string): Promise<boolean> {
-  const res = await prisma.auditLog.deleteMany({
+export async function deleteAlertInDb(alertId: string, tenantId: string, viewerKey?: string): Promise<boolean> {
+  if (!viewerKey) {
+    const res = await prisma.auditLog.deleteMany({
+      where: { tenantId, entityType: "INTERNAL_ALERT", entityId: alertId }
+    });
+    return res.count > 0;
+  }
+
+  const log = await prisma.auditLog.findFirst({
     where: { tenantId, entityType: "INTERNAL_ALERT", entityId: alertId }
   });
-  return res.count > 0;
+  if (!log || !log.details) return false;
+
+  const parsed = JSON.parse(log.details) as InternalAlertData;
+  const deletedFor = Array.isArray(parsed.deletedFor) ? [...parsed.deletedFor] : [];
+  if (!deletedFor.includes(viewerKey)) {
+    deletedFor.push(viewerKey);
+  }
+  parsed.deletedFor = deletedFor;
+
+  await prisma.auditLog.update({
+    where: { id: log.id },
+    data: { details: JSON.stringify(parsed) }
+  });
+  return true;
 }

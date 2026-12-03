@@ -13,6 +13,7 @@ import {
 import { SessionUser, getRoleBadgeLabel } from "@/lib/auth";
 import { clearClientSession, apiFetch } from "@/lib/api-client";
 import { BrandLogo } from "@/components/BrandLogo";
+import { syncThemeForUser } from "@/components/ThemeInitializer";
 
 interface NavbarProps {
   user: SessionUser;
@@ -25,6 +26,7 @@ export function Navbar({ user }: NavbarProps) {
   const [schoolName, setSchoolName] = useState<string>(user.establishmentName || "");
 
   useEffect(() => {
+    syncThemeForUser(user);
     if (user.establishmentName) setSchoolName(user.establishmentName);
 
     const fetchEstLogo = async () => {
@@ -56,7 +58,7 @@ export function Navbar({ user }: NavbarProps) {
 
     window.addEventListener("ecofrais-logo-updated", handleLogoUpdated);
     return () => window.removeEventListener("ecofrais-logo-updated", handleLogoUpdated);
-  }, [user.tenantId, user.establishmentName]);
+  }, [user.id, user.role, user.tenantId, user.establishmentName]);
 
   const handleLogout = async () => {
     try {

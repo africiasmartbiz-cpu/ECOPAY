@@ -124,7 +124,7 @@ export default function DirectorPage() {
   const handleDeleteAlert = async (id: string) => {
     if (!confirm("Voulez-vous vraiment supprimer ce message d'alerte ?")) return;
     try {
-      const res = await apiFetch(`/api/alerts?id=${encodeURIComponent(id)}`, {
+      const res = await apiFetch(`/api/alerts?id=${encodeURIComponent(id)}&role=DIRECTOR`, {
         method: "DELETE"
       });
       if (res.ok) {

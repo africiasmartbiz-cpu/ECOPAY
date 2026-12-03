@@ -97,7 +97,7 @@ export default function AccountantMessagesPage() {
     try {
       setResolvingId(alertId);
       setActionSuccess(null);
-      const res = await apiFetch(`/api/alerts?id=${encodeURIComponent(alertId)}`, {
+      const res = await apiFetch(`/api/alerts?id=${encodeURIComponent(alertId)}&role=ACCOUNTANT`, {
         method: "DELETE"
       });
       if (res.ok) {

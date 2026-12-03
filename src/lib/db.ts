@@ -226,6 +226,7 @@ export interface EstablishmentAlertData {
   createdAt: string;
   resolvedAt?: string;
   resolvedByName?: string;
+  deletedFor?: string[];
 }
 
 // ========================================================

@@ -1,4 +1,5 @@
 import type { SessionUser } from "./auth";
+import { syncThemeForUser, applyDomTheme } from "@/components/ThemeInitializer";
 
 const SESSION_ACTIVE_KEY = "ecofrais_session_active";
 const LAST_SEEN_KEY = "ecofrais_last_seen";
@@ -35,6 +36,7 @@ export function markClientSessionActive() {
 export function clearClientSession() {
   if (typeof window === "undefined") return;
   purgeLegacyLocalStorage();
+  applyDomTheme("light");
   try {
     sessionStorage.removeItem(SESSION_ACTIVE_KEY);
     sessionStorage.removeItem(LAST_SEEN_KEY);
@@ -77,6 +79,7 @@ export async function requireSessionUser(redirectUrl: string = "/login"): Promis
     if (meRes.ok) {
       const meData = await meRes.json();
       if (meData?.user) {
+        syncThemeForUser(meData.user);
         return meData.user as SessionUser;
       }
     }

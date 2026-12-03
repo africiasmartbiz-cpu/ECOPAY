@@ -17,9 +17,9 @@ import {
   Save,
   Palette
 } from "lucide-react";
-import { SessionUser } from "@/lib/auth";
+import { SessionUser, getRoleBadgeLabel } from "@/lib/auth";
 import { apiFetch, requireSessionUser } from "@/lib/api-client";
-import { applyAppTheme, getSavedTheme, AppTheme } from "@/components/ThemeInitializer";
+import { applyThemeForUser, getSavedThemeForUser, AppTheme } from "@/components/ThemeInitializer";
 
 /**
  * Redimensionne et compresse l'image sélectionnée côté navigateur (max 320x320)
@@ -69,7 +69,7 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [theme, setTheme] = useState<AppTheme>("light");
 
-  // Paramètres établissement
+  // Paramètres établissement (réservés à la Direction / Administration)
   const [schoolName, setSchoolName] = useState("");
   const [schoolCity, setSchoolCity] = useState("");
   const [schoolPhone, setSchoolPhone] = useState("");
@@ -80,23 +80,29 @@ export default function SettingsPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    setTheme(getSavedTheme());
-
     const load = async () => {
       try {
         const user = await requireSessionUser("/login");
         if (!user) return;
         setCurrentUser(user);
+        setTheme(getSavedThemeForUser(user));
 
-        const meRes = await apiFetch("/api/auth/me");
-        if (meRes.ok) {
-          const meData = await meRes.json();
-          const est = meData?.establishment;
-          if (est) {
-            setSchoolName(est.name || "");
-            setSchoolCity(est.city || "");
-            setSchoolPhone(est.phone || "");
-            setLogoUrl(est.logoUrl || null);
+        const canEdit =
+          user.role === "ESTABLISHMENT_ADMIN" ||
+          user.role === "DIRECTOR" ||
+          user.role === "SUPER_ADMIN";
+
+        if (canEdit) {
+          const meRes = await apiFetch("/api/auth/me");
+          if (meRes.ok) {
+            const meData = await meRes.json();
+            const est = meData?.establishment;
+            if (est) {
+              setSchoolName(est.name || "");
+              setSchoolCity(est.city || "");
+              setSchoolPhone(est.phone || "");
+              setLogoUrl(est.logoUrl || null);
+            }
           }
         }
       } catch (e) {
@@ -109,13 +115,21 @@ export default function SettingsPage() {
     load();
   }, [router]);
 
+  const canEditEstablishment =
+    currentUser?.role === "ESTABLISHMENT_ADMIN" ||
+    currentUser?.role === "DIRECTOR" ||
+    currentUser?.role === "SUPER_ADMIN";
+
+  const roleInfo = currentUser ? getRoleBadgeLabel(currentUser.role) : { label: "Espace de travail" };
+
   const handleThemeSelect = (selected: AppTheme) => {
+    if (!currentUser) return;
     setTheme(selected);
-    applyAppTheme(selected);
+    applyThemeForUser(currentUser, selected);
     setSuccessMsg(
       selected === "dark"
-        ? "Mode Sombre activé sur toute l'application !"
-        : "Mode Clair activé sur toute l'application !"
+        ? `Mode Sombre activé uniquement pour votre section (${roleInfo.label}) !`
+        : `Mode Clair activé uniquement pour votre section (${roleInfo.label}) !`
     );
     setTimeout(() => setSuccessMsg(null), 2500);
   };
@@ -133,11 +147,6 @@ export default function SettingsPage() {
       setErrorMsg(err?.message || "Erreur lors du traitement de l'image.");
     }
   };
-
-  const canEditEstablishment =
-    currentUser?.role === "ESTABLISHMENT_ADMIN" ||
-    currentUser?.role === "DIRECTOR" ||
-    currentUser?.role === "SUPER_ADMIN";
 
   const handleSaveEstablishment = async (overrideLogo?: string | null) => {
     if (!canEditEstablishment) return;
@@ -206,13 +215,15 @@ export default function SettingsPage() {
             <div>
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-100 text-[#5D3CF2] text-xs font-bold mb-2 border border-indigo-200">
                 <Settings className="w-3.5 h-3.5" />
-                <span>Configuration & Personnalisation</span>
+                <span>Paramètres personnels • {roleInfo.label}</span>
               </div>
               <h1 className="text-2xl lg:text-3xl font-black text-[#14213D] tracking-tight">
-                Paramètres de l'Application
+                Paramètres de votre Espace
               </h1>
               <p className="text-xs sm:text-sm text-slate-500">
-                Choisissez la couleur de l'interface (Clair ou Sombre) et personnalisez la photo de profil de votre établissement.
+                {canEditEstablishment
+                  ? "Réglez l'apparence de votre espace de travail et la photo de profil de l'établissement."
+                  : `Réglez l'apparence (Clair ou Sombre) uniquement pour votre section ${roleInfo.label}.`}
               </p>
             </div>
 
@@ -241,7 +252,7 @@ export default function SettingsPage() {
           )}
 
           {/* ================================================================= */}
-          {/* SECTION 1 : COULEUR DE L'APPLICATION (CLAIR OU SOMBRE)            */}
+          {/* SECTION 1 : COULEUR DE L'ESPACE DE TRAVAIL (CLAIR OU SOMBRE)      */}
           {/* ================================================================= */}
           <section className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm space-y-4">
             <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3">
@@ -250,10 +261,10 @@ export default function SettingsPage() {
               </span>
               <div>
                 <h2 className="text-base font-black text-[#14213D]">
-                  Couleur & Apparence de l'Application
+                  Couleur & Apparence — Section {roleInfo.label}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Basculez instantanément entre le thème Clair et le thème Sombre selon votre confort visuel.
+                  Ce choix s'applique exclusivement à votre section de travail et n'affecte pas les autres profils.
                 </p>
               </div>
             </div>
@@ -275,7 +286,7 @@ export default function SettingsPage() {
                   </div>
                   <div>
                     <p className="font-black text-sm text-[#14213D]">Mode Clair</p>
-                    <p className="text-[11px] text-slate-500">Fond lumineux classique, idéal en journée</p>
+                    <p className="text-[11px] text-slate-500">Fond lumineux classique pour votre espace</p>
                   </div>
                 </div>
                 <span
@@ -306,7 +317,7 @@ export default function SettingsPage() {
                       Mode Sombre
                     </p>
                     <p className={`text-[11px] ${theme === "dark" ? "text-slate-300" : "text-slate-500"}`}>
-                      Interface nocturne reposante pour les yeux
+                      Interface nocturne uniquement dans votre section
                     </p>
                   </div>
                 </div>
@@ -322,9 +333,9 @@ export default function SettingsPage() {
           </section>
 
           {/* ================================================================= */}
-          {/* SECTION 2 : PHOTO DE PROFIL DE L'ÉTABLISSEMENT                    */}
+          {/* SECTION 2 : PHOTO DE PROFIL DE L'ÉTABLISSEMENT (ADMIN / DIR UNIQUEMENT) */}
           {/* ================================================================= */}
-          {currentUser.tenantId && (
+          {currentUser.tenantId && canEditEstablishment && (
             <section className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm space-y-5">
               <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3">
                 <span className="p-2 bg-emerald-50 text-emerald-600 rounded-xl">
@@ -335,13 +346,12 @@ export default function SettingsPage() {
                     Photo de Profil de l'Établissement
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Ajoutez ou modifiez le logo / la photo officielle affichée dans l'en-tête pour votre école.
+                    Ajoutez ou modifiez le logo / la photo officielle affichée pour votre école.
                   </p>
                 </div>
               </div>
 
               <div className="flex flex-col sm:flex-row items-center gap-6">
-                {/* Aperçu circulaire / carré */}
                 <div className="relative w-28 h-28 rounded-3xl border-2 border-dashed border-slate-300 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0 shadow-inner">
                   {logoUrl ? (
                     <img
@@ -357,7 +367,6 @@ export default function SettingsPage() {
                   )}
                 </div>
 
-                {/* Contrôles d'upload */}
                 <div className="flex-1 space-y-3 text-center sm:text-left">
                   <div>
                     <p className="text-sm font-black text-[#14213D]">
@@ -368,92 +377,84 @@ export default function SettingsPage() {
                     </p>
                   </div>
 
-                  {canEditEstablishment ? (
-                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="image/*"
-                        onChange={handleFileChange}
-                        className="hidden"
-                      />
+                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleFileChange}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-[#5D3CF2] font-bold text-xs rounded-xl border border-indigo-200 cursor-pointer transition-all"
+                    >
+                      <Camera className="w-4 h-4" />
+                      <span>Choisir une photo</span>
+                    </button>
+
+                    {logoUrl && (
                       <button
                         type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-[#5D3CF2] font-bold text-xs rounded-xl border border-indigo-200 cursor-pointer transition-all"
+                        disabled={saving}
+                        onClick={() => handleSaveEstablishment(null)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white font-bold text-xs rounded-xl border border-rose-200 cursor-pointer transition-all disabled:opacity-50"
                       >
-                        <Camera className="w-4 h-4" />
-                        <span>Choisir une photo</span>
+                        <Trash2 className="w-4 h-4" />
+                        <span>Retirer la photo</span>
                       </button>
-
-                      {logoUrl && (
-                        <button
-                          type="button"
-                          disabled={saving}
-                          onClick={() => handleSaveEstablishment(null)}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white font-bold text-xs rounded-xl border border-rose-200 cursor-pointer transition-all disabled:opacity-50"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                          <span>Retirer la photo</span>
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl inline-block">
-                      Seul le Directeur ou l'Administrateur de l'école peut modifier la photo de l'établissement.
-                    </p>
-                  )}
+                    )}
+                  </div>
                 </div>
               </div>
 
-              {canEditEstablishment && (
-                <div className="pt-4 border-t border-slate-100 space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">Nom de l'école :</label>
-                      <input
-                        type="text"
-                        value={schoolName}
-                        onChange={e => setSchoolName(e.target.value)}
-                        placeholder="Nom officiel"
-                        className="w-full p-2.5 border border-slate-200 rounded-xl font-semibold outline-none focus:ring-2 focus:ring-[#5D3CF2]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">Ville :</label>
-                      <input
-                        type="text"
-                        value={schoolCity}
-                        onChange={e => setSchoolCity(e.target.value)}
-                        placeholder="Ex: Lomé"
-                        className="w-full p-2.5 border border-slate-200 rounded-xl font-semibold outline-none focus:ring-2 focus:ring-[#5D3CF2]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">Téléphone / WhatsApp :</label>
-                      <input
-                        type="tel"
-                        value={schoolPhone}
-                        onChange={e => setSchoolPhone(e.target.value)}
-                        placeholder="+228 ..."
-                        className="w-full p-2.5 border border-slate-200 rounded-xl font-mono font-semibold outline-none focus:ring-2 focus:ring-[#5D3CF2]"
-                      />
-                    </div>
+              <div className="pt-4 border-t border-slate-100 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Nom de l'école :</label>
+                    <input
+                      type="text"
+                      value={schoolName}
+                      onChange={e => setSchoolName(e.target.value)}
+                      placeholder="Nom officiel"
+                      className="w-full p-2.5 border border-slate-200 rounded-xl font-semibold outline-none focus:ring-2 focus:ring-[#5D3CF2]"
+                    />
                   </div>
-
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => handleSaveEstablishment()}
-                      className="inline-flex items-center gap-2 px-6 py-3 bg-[#5D3CF2] hover:bg-[#4B2CE0] text-white font-black text-xs rounded-2xl shadow-lg btn-glow-purple cursor-pointer transition-all disabled:opacity-50"
-                    >
-                      <Save className="w-4 h-4" />
-                      <span>{saving ? "Enregistrement..." : "Enregistrer les Paramètres"}</span>
-                    </button>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Ville :</label>
+                    <input
+                      type="text"
+                      value={schoolCity}
+                      onChange={e => setSchoolCity(e.target.value)}
+                      placeholder="Ex: Lomé"
+                      className="w-full p-2.5 border border-slate-200 rounded-xl font-semibold outline-none focus:ring-2 focus:ring-[#5D3CF2]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Téléphone / WhatsApp :</label>
+                    <input
+                      type="tel"
+                      value={schoolPhone}
+                      onChange={e => setSchoolPhone(e.target.value)}
+                      placeholder="+228 ..."
+                      className="w-full p-2.5 border border-slate-200 rounded-xl font-mono font-semibold outline-none focus:ring-2 focus:ring-[#5D3CF2]"
+                    />
                   </div>
                 </div>
-              )}
+
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => handleSaveEstablishment()}
+                    className="inline-flex items-center gap-2 px-6 py-3 bg-[#5D3CF2] hover:bg-[#4B2CE0] text-white font-black text-xs rounded-2xl shadow-lg btn-glow-purple cursor-pointer transition-all disabled:opacity-50"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>{saving ? "Enregistrement..." : "Enregistrer les Paramètres"}</span>
+                  </button>
+                </div>
+              </div>
             </section>
           )}
         </main>
