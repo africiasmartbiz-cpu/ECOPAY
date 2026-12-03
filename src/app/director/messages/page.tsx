@@ -20,7 +20,8 @@ import {
   Sparkles,
   ShieldAlert,
   Calendar,
-  Filter
+  Filter,
+  Trash2
 } from "lucide-react";
 import { SessionUser, getRoleBadgeLabel } from "@/lib/auth";
 import { apiFetch, requireSessionUser } from "@/lib/api-client";
@@ -82,6 +83,32 @@ export default function DirectorMessagesPage() {
           resolvedByName: currentUser?.fullName || "Directeur"
         } : a));
         setActionSuccess("Signalement marqué comme traité avec succès !");
+        setTimeout(() => setActionSuccess(null), 3000);
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setResolvingId(null);
+    }
+  };
+
+  const handleDeleteAlert = async (alertId: string) => {
+    if (!confirm("Voulez-vous vraiment supprimer ce message d'alerte ?")) return;
+    try {
+      setResolvingId(alertId);
+      setActionSuccess(null);
+      const res = await apiFetch(`/api/alerts?id=${encodeURIComponent(alertId)}`, {
+        method: "DELETE"
+      });
+      if (res.ok) {
+        setAlerts(prev => {
+          const remaining = prev.filter(a => a.id !== alertId);
+          if (selectedAlertId === alertId) {
+            setSelectedAlertId(remaining[0]?.id || null);
+          }
+          return remaining;
+        });
+        setActionSuccess("Message d'alerte supprimé définitivement !");
         setTimeout(() => setActionSuccess(null), 3000);
       }
     } catch (e) {
@@ -366,12 +393,19 @@ export default function DirectorMessagesPage() {
                     </div>
                   )}
 
-                  {/* Action de résolution */}
-                  {selectedAlert.status === "OPEN" && (
-                    <div className="pt-4 border-t border-slate-200 flex items-center justify-between">
-                      <p className="text-xs text-slate-500">
-                        Avez-vous effectué les vérifications nécessaires (inscriptions, effectifs) ?
-                      </p>
+                  {/* Action de résolution et suppression */}
+                  <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      disabled={resolvingId === selectedAlert.id}
+                      onClick={() => handleDeleteAlert(selectedAlert.id)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 font-bold text-xs rounded-xl transition-all cursor-pointer disabled:opacity-50"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      <span>Supprimer ce message</span>
+                    </button>
+
+                    {selectedAlert.status === "OPEN" && (
                       <button
                         type="button"
                         disabled={resolvingId === selectedAlert.id}
@@ -381,8 +415,8 @@ export default function DirectorMessagesPage() {
                         <Check className="w-4 h-4" />
                         <span>{resolvingId === selectedAlert.id ? "Traitement..." : "Marquer comme Traité & Résolu"}</span>
                       </button>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               ) : (
                 <div className="flex-1 flex flex-col items-center justify-center text-center p-8 text-slate-400">

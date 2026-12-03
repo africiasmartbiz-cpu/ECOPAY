@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { ThemeInitializer } from "@/components/ThemeInitializer";
 
 export const metadata: Metadata = {
   title: "ECO & FRAIS — Application de Gestion Scolaire & Recouvrement (Togo & UEMOA)",
@@ -15,8 +16,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="fr">
+    <html lang="fr" suppressHydrationWarning>
       <body className="min-h-screen antialiased bg-slate-50 text-slate-800">
+        <ThemeInitializer />
         {children}
       </body>
     </html>

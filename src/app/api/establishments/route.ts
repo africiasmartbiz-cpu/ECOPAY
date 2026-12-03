@@ -12,6 +12,7 @@ export async function GET() {
           id: true,
           code: true,
           name: true,
+          logoUrl: true,
           city: true,
           country: true,
           phone: true,
@@ -30,6 +31,7 @@ export async function GET() {
         id: e.id,
         code: e.code,
         name: e.name,
+        logoUrl: e.logoUrl || null,
         city: e.city,
         country: e.country,
         phone: e.phone,
@@ -53,44 +55,62 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Non autorisé. Action réservée à la direction de l'école." }, { status: 403 });
     }
 
-    const tenantId = user.tenantId;
+    let tenantId = user.tenantId;
+    if (!tenantId && user.role === "SUPER_ADMIN") {
+      const firstEst = await prisma.establishment.findFirst({ select: { id: true } });
+      tenantId = firstEst?.id || null;
+    }
     if (!tenantId) {
       return NextResponse.json({ error: "Aucun établissement associé." }, { status: 400 });
     }
 
     const body = await request.json();
-    const { phone, address, city, name } = body;
+    const { phone, address, city, name, logoUrl } = body;
 
     const dataToUpdate: any = {};
-    if (phone) dataToUpdate.phone = phone.trim();
-    if (address) dataToUpdate.address = address.trim();
-    if (city) dataToUpdate.city = city.trim();
-    if (name) dataToUpdate.name = name.trim();
+    if (phone !== undefined && phone.trim()) dataToUpdate.phone = phone.trim();
+    if (address !== undefined && address.trim()) dataToUpdate.address = address.trim();
+    if (city !== undefined && city.trim()) dataToUpdate.city = city.trim();
+    if (name !== undefined && name.trim()) dataToUpdate.name = name.trim();
 
-    // Mettre à jour dans PostgreSQL via Prisma
-    let updatedDbEst = null;
-    try {
-      updatedDbEst = await prisma.establishment.update({
-        where: { id: tenantId },
-        data: dataToUpdate
-      });
-    } catch (e) {
-      console.warn("Prisma establishment update failed:", e);
+    if (logoUrl !== undefined) {
+      if (logoUrl === null || logoUrl === "") {
+        dataToUpdate.logoUrl = null;
+      } else if (typeof logoUrl === "string") {
+        if (logoUrl.length > 600000) {
+          return NextResponse.json(
+            { error: "L'image est trop volumineuse. Veuillez choisir une photo plus légère." },
+            { status: 400 }
+          );
+        }
+        if (!logoUrl.startsWith("data:image/") && !logoUrl.startsWith("https://") && !logoUrl.startsWith("/")) {
+          return NextResponse.json(
+            { error: "Format d'image invalide." },
+            { status: 400 }
+          );
+        }
+        dataToUpdate.logoUrl = logoUrl;
+      }
     }
 
-    // Mettre à jour dans le store mémoire
+    const updatedDbEst = await prisma.establishment.update({
+      where: { id: tenantId },
+      data: dataToUpdate
+    });
+
     const memEst = db.getEstablishment(tenantId);
     if (memEst) {
-      if (phone) memEst.phone = phone.trim();
-      if (address) memEst.address = address.trim();
-      if (city) memEst.city = city.trim();
-      if (name) memEst.name = name.trim();
+      if (dataToUpdate.phone) memEst.phone = dataToUpdate.phone;
+      if (dataToUpdate.address) memEst.address = dataToUpdate.address;
+      if (dataToUpdate.city) memEst.city = dataToUpdate.city;
+      if (dataToUpdate.name) memEst.name = dataToUpdate.name;
+      if (logoUrl !== undefined) memEst.logoUrl = dataToUpdate.logoUrl || undefined;
     }
 
     return NextResponse.json({
       success: true,
-      message: "Coordonnées de l'établissement mises à jour avec succès.",
-      establishment: updatedDbEst || memEst
+      message: "Paramètres de l'établissement mis à jour avec succès.",
+      establishment: updatedDbEst
     });
   } catch (error: any) {
     console.error("PATCH establishment error:", error);

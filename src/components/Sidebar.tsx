@@ -18,7 +18,8 @@ import {
   ArrowLeft,
   Inbox,
   Menu,
-  X
+  X,
+  Settings
 } from "lucide-react";
 import { UserRole } from "@/lib/auth";
 import { BrandLogo } from "@/components/BrandLogo";
@@ -52,21 +53,24 @@ export function Sidebar({ role }: SidebarProps) {
         { label: "Établissements", href: "/superadmin/establishments", icon: Building2 },
         { label: "Formules & Abonnements", href: "/superadmin/plans", icon: CreditCard },
         { label: "Tickets & Assistance", href: "/superadmin/support", icon: Headphones },
-        { label: "Journaux d'Audit", href: "/superadmin/audit", icon: ShieldAlert }
+        { label: "Journaux d'Audit", href: "/superadmin/audit", icon: ShieldAlert },
+        { label: "Paramètres", href: "/settings", icon: Settings }
       ];
     }
 
     if (role === "PARENT") {
       return [
         { label: "Mes Enfants", href: "/parent", icon: GraduationCap },
-        { label: "Paiements & Reçus", href: "/parent/receipts", icon: Receipt }
+        { label: "Paiements & Reçus", href: "/parent/receipts", icon: Receipt },
+        { label: "Paramètres", href: "/settings", icon: Settings }
       ];
     }
 
     if (currentPath === "/admin" || currentPath === "/admin/staff") {
       return [
         { label: "Tableau de bord (École)", href: "/admin", icon: LayoutDashboard },
-        { label: "Équipe & Profils", href: "/admin/staff", icon: Users }
+        { label: "Équipe & Profils", href: "/admin/staff", icon: Users },
+        { label: "Paramètres", href: "/settings", icon: Settings }
       ];
     }
 
@@ -74,6 +78,7 @@ export function Sidebar({ role }: SidebarProps) {
       return [
         { label: "Profil Administrateur", href: "/admin/profile", icon: ShieldCheck },
         { label: "Équipe & Profils", href: "/admin/staff", icon: Users },
+        { label: "Paramètres", href: "/settings", icon: Settings },
         { label: "← Tableau de bord (École)", href: "/admin", icon: ArrowLeft }
       ];
     }
@@ -83,6 +88,7 @@ export function Sidebar({ role }: SidebarProps) {
         { label: "Tableau de bord (Directeur)", href: "/director", icon: LayoutDashboard },
         { label: "Boîte de Messagerie (Directeur)", href: "/director/messages", icon: Inbox },
         { label: "Équipe & Profils", href: "/admin/staff", icon: Users },
+        { label: "Paramètres", href: "/settings", icon: Settings },
         { label: "← Présentation École", href: "/admin", icon: ArrowLeft }
       ];
     }
@@ -93,13 +99,15 @@ export function Sidebar({ role }: SidebarProps) {
         { label: "Paiements Récents", href: "/accounting/payments", icon: Receipt },
         { label: "Impayés & Relances WhatsApp", href: "/accounting/debts", icon: MessageSquare },
         { label: "Boîte de Messagerie (Comptable)", href: "/accounting/messages", icon: Inbox },
+        { label: "Paramètres", href: "/settings", icon: Settings },
         { label: "← Présentation École", href: "/admin", icon: ArrowLeft }
       ];
     }
 
     return [
       { label: "Tableau de bord (École)", href: "/admin", icon: LayoutDashboard },
-      { label: "Équipe & Profils", href: "/admin/staff", icon: Users }
+      { label: "Équipe & Profils", href: "/admin/staff", icon: Users },
+      { label: "Paramètres", href: "/settings", icon: Settings }
     ];
   };
 

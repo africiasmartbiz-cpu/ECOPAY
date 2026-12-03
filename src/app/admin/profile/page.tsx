@@ -248,6 +248,20 @@ export default function AdminProfilePage() {
     }
   };
 
+  const handleDeleteAlert = async (id: string) => {
+    if (!confirm("Voulez-vous vraiment supprimer ce message d'alerte ?")) return;
+    try {
+      const res = await apiFetch(`/api/alerts?id=${encodeURIComponent(id)}`, {
+        method: "DELETE"
+      });
+      if (res.ok) {
+        setAlertsList(prev => prev.filter(a => a.id !== id));
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
   const handleDeactivate = async (id: string, name: string) => {
     if (!confirm(`Voulez-vous désactiver l'accès pour ${name} ?`)) return;
     try {
@@ -575,20 +589,31 @@ export default function AdminProfilePage() {
                       <div className="pt-3 border-t border-slate-200/60 mt-3 flex items-center justify-between gap-2 text-[10px] text-slate-500">
                         <span>Émis par : <strong className="text-slate-700">{alert.creatorName}</strong></span>
 
-                        {isOpen ? (
+                        <div className="flex items-center gap-1.5">
+                          {isOpen ? (
+                            <button
+                              type="button"
+                              onClick={() => handleResolveAlert(alert.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[10px] shadow-xs cursor-pointer transition-all active:scale-95"
+                            >
+                              <CheckCircle2 className="w-3 h-3" />
+                              <span>Résolu</span>
+                            </button>
+                          ) : (
+                            <span className="text-emerald-700 font-bold">
+                              Résolu le {formatDate(alert.resolvedAt || alert.createdAt)}
+                            </span>
+                          )}
                           <button
                             type="button"
-                            onClick={() => handleResolveAlert(alert.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[10px] shadow-xs cursor-pointer transition-all active:scale-95"
+                            onClick={() => handleDeleteAlert(alert.id)}
+                            title="Supprimer ce message d'alerte"
+                            className="inline-flex items-center gap-1 px-2 py-1 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 rounded-lg font-bold text-[10px] cursor-pointer transition-all"
                           >
-                            <CheckCircle2 className="w-3 h-3" />
-                            <span>Résolu</span>
+                            <Trash2 className="w-3 h-3" />
+                            <span>Supprimer</span>
                           </button>
-                        ) : (
-                          <span className="text-emerald-700 font-bold">
-                            Résolu le {formatDate(alert.resolvedAt || alert.createdAt)}
-                          </span>
-                        )}
+                        </div>
                       </div>
                     </div>
                   );

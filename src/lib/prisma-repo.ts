@@ -1153,3 +1153,10 @@ export async function resolveAlertInDb(alertId: string, resolvedByName: string):
 
   return parsed;
 }
+
+export async function deleteAlertInDb(alertId: string, tenantId: string): Promise<boolean> {
+  const res = await prisma.auditLog.deleteMany({
+    where: { tenantId, entityType: "INTERNAL_ALERT", entityId: alertId }
+  });
+  return res.count > 0;
+}

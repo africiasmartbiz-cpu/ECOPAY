@@ -25,7 +25,8 @@ import {
   Printer, 
   ArrowLeft, 
   Building2,
-  AlertTriangle
+  AlertTriangle,
+  Trash2
 } from "lucide-react";
 import { formatXOF, formatDate } from "@/lib/formatters";
 import { SessionUser } from "@/lib/auth";
@@ -79,6 +80,20 @@ export default function AccountingPage() {
       });
       if (res.ok) {
         setAlerts(prev => prev.map(a => a.id === id ? { ...a, status: "RESOLVED" } : a));
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleDeleteAlert = async (id: string) => {
+    if (!confirm("Voulez-vous vraiment supprimer ce message d'alerte ?")) return;
+    try {
+      const res = await apiFetch(`/api/alerts?id=${encodeURIComponent(id)}`, {
+        method: "DELETE"
+      });
+      if (res.ok) {
+        setAlerts(prev => prev.filter(a => a.id !== id));
       }
     } catch (e) {
       console.error(e);
@@ -201,14 +216,26 @@ export default function AccountingPage() {
                       <p className="text-[10px] text-slate-400 mt-1">Transmis par : <strong>{alert.creatorName}</strong></p>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleResolveAlert(alert.id)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm cursor-pointer whitespace-nowrap self-end sm:self-center active:scale-95"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>✓ Marquer comme Traité</span>
-                    </button>
+                    <div className="flex items-center gap-2 self-end sm:self-center">
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteAlert(alert.id)}
+                        className="inline-flex items-center gap-1 px-3 py-2 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap active:scale-95"
+                        title="Supprimer ce message d'alerte"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Supprimer</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleResolveAlert(alert.id)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm cursor-pointer whitespace-nowrap active:scale-95"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>✓ Marquer comme Traité</span>
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
