@@ -35,7 +35,7 @@ export function BrandLogo({ size = "md", showSubtitle = false, className = "" }:
           <img
             src="/logo.jpg"
             alt="Eco~frais Logo"
-            className="w-full h-full object-contain p-0.5"
+            className="w-full h-full object-cover"
             onError={() => setImgError(true)}
           />
         ) : (

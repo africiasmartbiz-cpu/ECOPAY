@@ -70,11 +70,11 @@ export function SplashScreen({ onFinish, durationMs = 1800 }: SplashScreenProps)
         <div className="relative flex items-center justify-center">
           <div className="absolute -inset-4 rounded-3xl bg-gradient-to-r from-[#0284c7] via-[#0ea5e9] to-[#10b981] opacity-75 blur-xl animate-pulse"></div>
           
-          <div className="relative w-28 h-28 sm:w-36 sm:h-36 rounded-3xl bg-white p-2.5 shadow-2xl shadow-sky-500/30 flex items-center justify-center transform hover:scale-105 transition-all duration-700 animate-in zoom-in-75 duration-700">
+          <div className="relative w-28 h-28 sm:w-36 sm:h-36 rounded-3xl bg-white p-1.5 shadow-2xl shadow-sky-500/30 flex items-center justify-center transform hover:scale-105 transition-all duration-700 animate-in zoom-in-75 duration-700 overflow-hidden">
             <img
               src="/logo.jpg"
               alt="Logo Eco~frais"
-              className="w-full h-full object-contain drop-shadow-md rounded-2xl"
+              className="w-full h-full object-cover drop-shadow-md rounded-2xl"
             />
           </div>
         </div>
