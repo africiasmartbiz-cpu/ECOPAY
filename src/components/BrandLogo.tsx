@@ -33,7 +33,7 @@ export function BrandLogo({ size = "md", showSubtitle = false, className = "" }:
       <div className={`${iconSizes[size]} relative rounded-xl overflow-hidden bg-white shadow-xs border border-slate-100 flex items-center justify-center shrink-0`}>
         {!imgError ? (
           <img
-            src="/logo.jpg"
+            src="/logo.jpg?v=2026"
             alt="Eco~frais Logo"
             className="w-full h-full object-cover"
             onError={() => setImgError(true)}

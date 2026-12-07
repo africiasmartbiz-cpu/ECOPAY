@@ -64,6 +64,7 @@ export async function POST(request: Request) {
             id: prismaUser.establishment.id,
             code: prismaUser.establishment.code,
             name: prismaUser.establishment.name,
+            logoUrl: prismaUser.establishment.logoUrl || undefined,
             address: prismaUser.establishment.address,
             city: prismaUser.establishment.city,
             country: prismaUser.establishment.country,
@@ -76,9 +77,12 @@ export async function POST(request: Request) {
             createdAt: prismaUser.establishment.createdAt.toISOString()
           });
         } else {
-          // Maintenir le numéro de téléphone réel de l'établissement
+          // Maintenir le numéro de téléphone et le logo réels de l'établissement
           if (prismaUser.establishment.phone) {
             memEst.phone = prismaUser.establishment.phone;
+          }
+          if (prismaUser.establishment.logoUrl !== undefined) {
+            memEst.logoUrl = prismaUser.establishment.logoUrl || undefined;
           }
         }
       }

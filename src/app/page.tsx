@@ -248,7 +248,7 @@ export default function HomePage() {
                 <div className="flex items-center justify-between border-b border-white/10 pb-4">
                   <div className="flex items-center gap-3">
                     <img
-                      src="/logo.jpg"
+                      src="/logo.jpg?v=2026"
                       alt="Logo Eco~frais"
                       className="w-11 h-11 rounded-2xl object-cover border border-white/20 shadow-md"
                     />

@@ -9,13 +9,18 @@ export async function GET() {
     return NextResponse.json({ authenticated: false, user: null }, { status: 401 });
   }
 
-  let establishment: any = user.tenantId ? db.getEstablishment(user.tenantId) : null;
-  if (!establishment && user.tenantId) {
+  let establishment: any = null;
+  if (user.tenantId) {
+    // Priorité absolue à PostgreSQL pour récupérer logoUrl, nom, téléphone et statut à jour
     try {
       establishment = await prisma.establishment.findUnique({
         where: { id: user.tenantId }
       });
     } catch (e) {}
+
+    if (!establishment) {
+      establishment = db.getEstablishment(user.tenantId);
+    }
   }
 
   return NextResponse.json({

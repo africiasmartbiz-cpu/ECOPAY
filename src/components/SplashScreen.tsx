@@ -72,7 +72,7 @@ export function SplashScreen({ onFinish, durationMs = 1800 }: SplashScreenProps)
           
           <div className="relative w-28 h-28 sm:w-36 sm:h-36 rounded-3xl bg-white p-1.5 shadow-2xl shadow-sky-500/30 flex items-center justify-center transform hover:scale-105 transition-all duration-700 animate-in zoom-in-75 duration-700 overflow-hidden">
             <img
-              src="/logo.jpg"
+              src="/logo.jpg?v=2026"
               alt="Logo Eco~frais"
               className="w-full h-full object-cover drop-shadow-md rounded-2xl"
             />

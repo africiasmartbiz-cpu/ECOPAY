@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   title: "ECO & FRAIS — Application de Gestion Scolaire & Recouvrement (Togo & UEMOA)",
   description: "Application professionnelle tout-en-un de gestion scolaire, écolages par tranches, encaissements TMoney/Flooz/Espèces, reçus PDF et relances WhatsApp pour écoles privées.",
   icons: {
-    icon: "/logo.jpg",
+    icon: "/logo.jpg?v=2026",
   },
 };
 

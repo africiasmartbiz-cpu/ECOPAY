@@ -577,7 +577,7 @@ export default function LoginPage() {
 
       {/* Pied de page discret */}
       <footer className="py-6 text-center text-xs text-slate-400">
-        <p>© 2025 ECO & FRAIS (Eco~frais). Application professionnelle de gestion scolaire & financière.</p>
+        <p>© {new Date().getFullYear()} ECO & FRAIS (Eco~frais). Application professionnelle de gestion scolaire & financière.</p>
       </footer>
     </div>
   );

@@ -143,6 +143,7 @@ export default function SettingsPage() {
     try {
       const compressed = await compressImageToDataUrl(file, 320);
       setLogoUrl(compressed);
+      await handleSaveEstablishment(compressed);
     } catch (err: any) {
       setErrorMsg(err?.message || "Erreur lors du traitement de l'image.");
     }
