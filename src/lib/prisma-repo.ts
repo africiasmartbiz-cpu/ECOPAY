@@ -35,20 +35,113 @@ export async function ensureAcademicYear(tenantId: string) {
     where: { tenantId, isCurrent: true }
   });
   if (!year) {
-    year = await prisma.academicYear.findFirst({ where: { tenantId } });
+    year = await prisma.academicYear.findFirst({
+      where: { tenantId },
+      orderBy: { name: "desc" }
+    });
+    if (year) {
+      year = await prisma.academicYear.update({
+        where: { id: year.id },
+        data: { isCurrent: true }
+      });
+    }
   }
   if (!year) {
+    const now = new Date();
+    const y = now.getFullYear();
+    const startYear = now.getMonth() >= 7 ? y : y - 1;
+    const endYear = startYear + 1;
     year = await prisma.academicYear.create({
       data: {
         tenantId,
-        name: "2024-2025",
+        name: `${startYear}-${endYear}`,
         isCurrent: true,
-        startDate: new Date("2024-09-15T00:00:00Z"),
-        endDate: new Date("2025-06-30T00:00:00Z")
+        startDate: new Date(`${startYear}-09-15T00:00:00Z`),
+        endDate: new Date(`${endYear}-06-30T00:00:00Z`)
       }
     });
   }
   return year;
+}
+
+export async function getAcademicYearsFromDb(tenantId: string) {
+  const current = await ensureAcademicYear(tenantId);
+  const list = await prisma.academicYear.findMany({
+    where: { tenantId },
+    orderBy: { name: "desc" }
+  });
+  return {
+    currentYear: current,
+    academicYears: list
+  };
+}
+
+export async function switchOrCreateAcademicYearInDb(tenantId: string, rawName: string) {
+  const cleanName = (rawName || "").trim();
+  const match = cleanName.match(/^(\d{4})-(\d{4})$/);
+  if (!match) {
+    throw new Error("Format d'année scolaire invalide. Utilisez le format AAAA-AAAA (ex : 2026-2027).");
+  }
+  const startYear = Number(match[1]);
+  const endYear = Number(match[2]);
+  if (endYear !== startYear + 1 || startYear < 2020 || endYear > 2050) {
+    throw new Error("Année scolaire incohérente (exemple valide : 2026-2027).");
+  }
+
+  const prevCurrent = await prisma.academicYear.findFirst({
+    where: { tenantId, isCurrent: true }
+  });
+
+  await prisma.academicYear.updateMany({
+    where: { tenantId },
+    data: { isCurrent: false }
+  });
+
+  let target = await prisma.academicYear.findFirst({
+    where: { tenantId, name: cleanName }
+  });
+
+  if (target) {
+    target = await prisma.academicYear.update({
+      where: { id: target.id },
+      data: { isCurrent: true }
+    });
+  } else {
+    target = await prisma.academicYear.create({
+      data: {
+        tenantId,
+        name: cleanName,
+        isCurrent: true,
+        startDate: new Date(`${startYear}-09-15T00:00:00Z`),
+        endDate: new Date(`${endYear}-06-30T00:00:00Z`)
+      }
+    });
+  }
+
+  // Si la nouvelle année n'a pas encore de classes, cloner la structure de l'année précédente
+  const targetClassesCount = await prisma.class.count({
+    where: { tenantId, academicYearId: target.id }
+  });
+
+  if (targetClassesCount === 0) {
+    const sourceClasses = await prisma.class.findMany({
+      where: prevCurrent ? { tenantId, academicYearId: prevCurrent.id } : { tenantId }
+    });
+    if (sourceClasses.length > 0) {
+      await prisma.class.createMany({
+        data: sourceClasses.map(c => ({
+          tenantId,
+          academicYearId: target!.id,
+          name: c.name,
+          level: c.level,
+          capacity: c.capacity,
+          monthlyTuition: c.monthlyTuition
+        }))
+      });
+    }
+  }
+
+  return await getAcademicYearsFromDb(tenantId);
 }
 
 // =========================================================================
@@ -56,15 +149,21 @@ export async function ensureAcademicYear(tenantId: string) {
 // =========================================================================
 
 export async function getClassesFromDb(tenantId: string) {
-  const classes = await prisma.class.findMany({
-    where: { tenantId },
+  const currentYear = await ensureAcademicYear(tenantId);
+
+  let classes = await prisma.class.findMany({
+    where: { tenantId, academicYearId: currentYear.id },
     include: {
       enrollments: {
-        where: { status: "ACTIVE" },
+        where: { status: "ACTIVE", academicYearId: currentYear.id },
         include: {
           student: {
             include: {
-              invoices: { take: 1, orderBy: { createdAt: "desc" } }
+              invoices: {
+                where: { academicYearId: currentYear.id },
+                take: 1,
+                orderBy: { createdAt: "desc" }
+              }
             }
           }
         }
@@ -72,6 +171,25 @@ export async function getClassesFromDb(tenantId: string) {
     },
     orderBy: { name: "asc" }
   });
+
+  if (classes.length === 0) {
+    classes = await prisma.class.findMany({
+      where: { tenantId },
+      include: {
+        enrollments: {
+          where: { status: "ACTIVE" },
+          include: {
+            student: {
+              include: {
+                invoices: { take: 1, orderBy: { createdAt: "desc" } }
+              }
+            }
+          }
+        }
+      },
+      orderBy: { name: "asc" }
+    });
+  }
 
   return classes.map(cls => {
     const activeStudents = cls.enrollments.filter(e => e.student && e.student.isActive);
@@ -127,7 +245,7 @@ export async function batchCreateClassesInDb(
   tuition?: number
 ) {
   const year = await ensureAcademicYear(tenantId);
-  const existing = await prisma.class.findMany({ where: { tenantId } });
+  const existing = await prisma.class.findMany({ where: { tenantId, academicYearId: year.id } });
   const created = [];
 
   for (const div of divisions) {
@@ -212,10 +330,22 @@ function mapPrismaStudent(student: any) {
 }
 
 export async function getStudentsFromDb(tenantId: string, search?: string | null, classId?: string | null) {
+  const currentYear = await ensureAcademicYear(tenantId);
+
   const rows = await prisma.student.findMany({
-    where: { tenantId, isActive: true },
+    where: {
+      tenantId,
+      isActive: true,
+      enrollments: {
+        some: {
+          academicYearId: currentYear.id,
+          status: "ACTIVE"
+        }
+      }
+    },
     include: {
       enrollments: {
+        where: { academicYearId: currentYear.id },
         include: { class: true },
         orderBy: { createdAt: "desc" },
         take: 1
@@ -225,6 +355,7 @@ export async function getStudentsFromDb(tenantId: string, search?: string | null
         take: 1
       },
       invoices: {
+        where: { academicYearId: currentYear.id },
         orderBy: { createdAt: "desc" },
         take: 1
       }
@@ -450,7 +581,7 @@ export async function bulkCreateStudentsInDb(
   const estCode = est?.code || "SCH";
   const year = await ensureAcademicYear(tenantId);
 
-  const existingClasses = await prisma.class.findMany({ where: { tenantId } });
+  const existingClasses = await prisma.class.findMany({ where: { tenantId, academicYearId: year.id } });
   const existingParents = await prisma.parent.findMany({ where: { tenantId } });
 
   const created = [];
@@ -573,12 +704,28 @@ export async function bulkCreateStudentsInDb(
 // =========================================================================
 
 export async function getPaymentsFromDb(tenantId: string) {
+  const currentYear = await ensureAcademicYear(tenantId);
+
   const rows = await prisma.paymentTransaction.findMany({
-    where: { tenantId },
+    where: {
+      tenantId,
+      allocations: {
+        some: {
+          invoice: {
+            academicYearId: currentYear.id
+          }
+        }
+      }
+    },
     include: {
       student: {
         include: {
-          enrollments: { include: { class: true }, orderBy: { createdAt: "desc" }, take: 1 }
+          enrollments: {
+            where: { academicYearId: currentYear.id },
+            include: { class: true },
+            orderBy: { createdAt: "desc" },
+            take: 1
+          }
         }
       },
       receivedBy: { select: { fullName: true } },

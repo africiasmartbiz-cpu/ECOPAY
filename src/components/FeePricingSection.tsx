@@ -40,25 +40,34 @@ export function FeePricingSection({ canEdit = true }: FeePricingSectionProps) {
     id: "",
     name: "Scolarité Primaire (CP1 - CM2)",
     level: "PRIMAIRE",
-    academicYear: "2024-2025",
+    academicYear: "2026-2027",
     paymentMode: "MIXTE",
     annualAmount: 95000,
     monthlyAmount: 9500,
     discountAnnual: 5,
     tranches: [
-      { trancheNumber: 1, name: "Tranche 1 (Rentrée Octobre)", percentage: 40, amount: 38000, dueDate: "2024-10-15" },
-      { trancheNumber: 2, name: "Tranche 2 (Deuxième Trimestre)", percentage: 35, amount: 33250, dueDate: "2024-12-15" },
-      { trancheNumber: 3, name: "Tranche 3 (Solde Troisième Trimestre)", percentage: 25, amount: 23750, dueDate: "2025-02-15" }
+      { trancheNumber: 1, name: "Tranche 1 (Rentrée Octobre)", percentage: 40, amount: 38000, dueDate: "2026-10-15" },
+      { trancheNumber: 2, name: "Tranche 2 (Deuxième Trimestre)", percentage: 35, amount: 33250, dueDate: "2026-12-15" },
+      { trancheNumber: 3, name: "Tranche 3 (Solde Troisième Trimestre)", percentage: 25, amount: 23750, dueDate: "2027-02-15" }
     ]
   });
 
   const loadFees = async () => {
     try {
       setLoading(true);
-      const res = await apiFetch("/api/fees");
+      const [res, yrRes] = await Promise.all([
+        apiFetch("/api/fees"),
+        apiFetch("/api/academic-years")
+      ]);
       if (res.ok) {
         const json = await res.json();
         setFees(json.fees || []);
+      }
+      if (yrRes.ok) {
+        const yrJson = await yrRes.json();
+        if (yrJson.currentYear?.name) {
+          setFormData(prev => ({ ...prev, academicYear: yrJson.currentYear.name }));
+        }
       }
     } catch (err) {
       console.error("Erreur chargement des tarifs d'écolage:", err);

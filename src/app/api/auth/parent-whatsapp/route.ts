@@ -6,6 +6,7 @@ import { createSessionToken, COOKIE_NAME, SessionUser } from "@/lib/auth";
 import { normalizeTogoPhone } from "@/lib/formatters";
 import { generateWhatsAppClickToChatUrl } from "@/lib/whatsapp";
 import { findParentWithChildrenFromDb } from "@/lib/prisma-repo";
+import { validatePhoneNumber } from "@/lib/validators";
 
 const OTP_COOKIE_NAME = "ecofrais_parent_otp";
 
@@ -18,13 +19,11 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { action, phone, code } = body;
 
-    const cleanPhone = (phone || "").trim();
-    if (!cleanPhone) {
-      return NextResponse.json(
-        { error: "Veuillez renseigner votre numéro de téléphone WhatsApp." },
-        { status: 400 }
-      );
+    const phoneCheck = validatePhoneNumber(phone, { required: true });
+    if (!phoneCheck.valid) {
+      return NextResponse.json({ error: phoneCheck.error }, { status: 400 });
     }
+    const cleanPhone = phoneCheck.normalized;
 
     const { cleanDigits } = normalizeTogoPhone(cleanPhone);
     const last8 = cleanDigits.slice(-8);

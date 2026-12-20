@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-server";
 import { prisma } from "@/lib/prisma";
 import { getPaymentsFromDb, processPaymentInDb } from "@/lib/prisma-repo";
+import { validatePhoneNumber } from "@/lib/validators";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -77,6 +78,15 @@ export async function POST(request: Request) {
       );
     }
 
+    let cleanPayerPhone = payerPhone;
+    if (payerPhone && String(payerPhone).trim()) {
+      const phoneCheck = validatePhoneNumber(payerPhone, { required: false });
+      if (!phoneCheck.valid) {
+        return NextResponse.json({ error: phoneCheck.error }, { status: 400 });
+      }
+      cleanPayerPhone = phoneCheck.normalized;
+    }
+
     const result = await processPaymentInDb({
       tenantId,
       studentId,
@@ -86,7 +96,7 @@ export async function POST(request: Request) {
       receivedByUserId: user.id,
       receivedByName: user.fullName,
       payerName,
-      payerPhone,
+      payerPhone: cleanPayerPhone,
       notes,
       idempotencyKey
     });

@@ -3,6 +3,19 @@ import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
 import { prisma } from "@/lib/prisma";
 import { createSessionToken, COOKIE_NAME, SessionUser } from "@/lib/auth";
+import { validateEmail, validatePassword, validatePhoneNumber } from "@/lib/validators";
+
+function getCurrentSchoolYearBounds() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const startYear = now.getMonth() >= 7 ? y : y - 1;
+  const endYear = startYear + 1;
+  return {
+    name: `${startYear}-${endYear}`,
+    startDate: new Date(`${startYear}-09-15T00:00:00Z`),
+    endDate: new Date(`${endYear}-06-30T00:00:00Z`)
+  };
+}
 
 export async function POST(request: Request) {
   try {
@@ -19,22 +32,23 @@ export async function POST(request: Request) {
       role 
     } = body;
 
-    const cleanEmail = (email || "").trim().toLowerCase();
-    const cleanPassword = (password || "").trim();
-
-    if (!cleanEmail || !cleanPassword) {
-      return NextResponse.json(
-        { error: "Veuillez renseigner au moins votre adresse e-mail et un mot de passe." },
-        { status: 400 }
-      );
+    const emailCheck = validateEmail(email);
+    if (!emailCheck.valid) {
+      return NextResponse.json({ error: emailCheck.error }, { status: 400 });
     }
 
-    if (cleanPassword.length < 6) {
-      return NextResponse.json(
-        { error: "Le mot de passe doit comporter au moins 6 caractères pour sécuriser votre compte." },
-        { status: 400 }
-      );
+    const passCheck = validatePassword(password, { minLength: 6 });
+    if (!passCheck.valid) {
+      return NextResponse.json({ error: passCheck.error }, { status: 400 });
     }
+
+    const phoneCheck = validatePhoneNumber(phone, { required: true });
+    if (!phoneCheck.valid) {
+      return NextResponse.json({ error: phoneCheck.error }, { status: 400 });
+    }
+
+    const cleanEmail = emailCheck.value;
+    const cleanPassword = passCheck.value;
 
     // Gestion intelligente du nom et prénom
     if (fullName && !directorLastName) {
@@ -46,7 +60,7 @@ export async function POST(request: Request) {
     const cleanLastName = (directorLastName || "Directeur").trim();
     const cleanFirstName = (directorFirstName || "Principal").trim();
     const cleanSchoolName = (schoolName || `Complexe Scolaire ${cleanLastName}`).trim();
-    const cleanPhone = (phone || "").trim();
+    const cleanPhone = phoneCheck.normalized;
     const cleanCity = (city || "Lomé").trim();
     const assignedRole = role === "ESTABLISHMENT_ADMIN" ? "ESTABLISHMENT_ADMIN" : "DIRECTOR";
 
@@ -115,13 +129,14 @@ export async function POST(request: Request) {
 
       // 4. Créer l'année académique courante puis les classes par défaut
       try {
+        const yearBounds = getCurrentSchoolYearBounds();
         const acadYear = await prisma.academicYear.create({
           data: {
             tenantId: newEst.id,
-            name: "2024-2025",
+            name: yearBounds.name,
             isCurrent: true,
-            startDate: new Date("2024-09-15T00:00:00Z"),
-            endDate: new Date("2025-06-30T00:00:00Z")
+            startDate: yearBounds.startDate,
+            endDate: yearBounds.endDate
           }
         });
 

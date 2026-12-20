@@ -2,47 +2,54 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-server";
 import { db } from "@/lib/db";
 import { prisma } from "@/lib/prisma";
+import { validatePhoneNumber } from "@/lib/validators";
 
 export async function GET() {
   try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "Non autorisé. Veuillez vous connecter." }, { status: 401 });
+    }
+
     let list: any[] = [];
     try {
-      const dbEsts = await prisma.establishment.findMany({
-        select: {
-          id: true,
-          code: true,
-          name: true,
-          logoUrl: true,
-          city: true,
-          country: true,
-          phone: true,
-          status: true
-        }
-      });
-      if (dbEsts && dbEsts.length > 0) {
-        list = dbEsts;
+      if (user.role === "SUPER_ADMIN") {
+        list = await prisma.establishment.findMany({
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            logoUrl: true,
+            city: true,
+            country: true,
+            phone: true,
+            status: true
+          }
+        });
+      } else if (user.tenantId) {
+        const own = await prisma.establishment.findUnique({
+          where: { id: user.tenantId },
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            logoUrl: true,
+            city: true,
+            country: true,
+            phone: true,
+            status: true
+          }
+        });
+        if (own) list = [own];
       }
     } catch (e) {
       console.warn("Prisma fetch establishments failed:", e);
     }
 
-    if (list.length === 0) {
-      list = db.getAllEstablishments().map(e => ({
-        id: e.id,
-        code: e.code,
-        name: e.name,
-        logoUrl: e.logoUrl || null,
-        city: e.city,
-        country: e.country,
-        phone: e.phone,
-        status: e.status
-      }));
-    }
-
     return NextResponse.json({ success: true, establishments: list });
   } catch (error: any) {
     return NextResponse.json(
-      { error: "Impossible de récupérer les établissements." },
+      { error: "Impossible de récupérer les informations de l'établissement." },
       { status: 500 }
     );
   }
@@ -68,7 +75,13 @@ export async function PATCH(request: Request) {
     const { phone, address, city, name, logoUrl } = body;
 
     const dataToUpdate: any = {};
-    if (phone !== undefined && phone.trim()) dataToUpdate.phone = phone.trim();
+    if (phone !== undefined && phone.trim()) {
+      const phoneCheck = validatePhoneNumber(phone, { required: true });
+      if (!phoneCheck.valid) {
+        return NextResponse.json({ error: phoneCheck.error }, { status: 400 });
+      }
+      dataToUpdate.phone = phoneCheck.normalized;
+    }
     if (address !== undefined && address.trim()) dataToUpdate.address = address.trim();
     if (city !== undefined && city.trim()) dataToUpdate.city = city.trim();
     if (name !== undefined && name.trim()) dataToUpdate.name = name.trim();

@@ -4,9 +4,7 @@ import { getCurrentUser } from "@/lib/auth-server";
 import { db } from "@/lib/db";
 import { prisma } from "@/lib/prisma";
 import { UserRole } from "@/lib/auth";
-
-// Validation email robuste
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+import { validateEmail, validatePassword, validatePhoneNumber } from "@/lib/validators";
 
 export async function GET(request: Request) {
   try {
@@ -95,24 +93,30 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { fullName, email, password, phone, role } = body;
 
-    // Validation des champs obligatoires
+    // Validation stricte des champs obligatoires côté serveur
     const cleanFullName = (fullName || "").trim();
-    const cleanEmail = (email || "").trim().toLowerCase();
-    const cleanPassword = (password || "").trim();
-    const cleanPhone = (phone || "").trim();
-
     if (!cleanFullName) {
       return NextResponse.json({ error: "Veuillez renseigner le nom complet du collaborateur." }, { status: 400 });
     }
 
-    if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) {
-      return NextResponse.json({ error: "Veuillez fournir une adresse e-mail professionnelle valide (ex: directeur@ecole.tg)." }, { status: 400 });
+    const emailCheck = validateEmail(email);
+    if (!emailCheck.valid) {
+      return NextResponse.json({ error: emailCheck.error }, { status: 400 });
     }
 
-    // Sécurité mot de passe : au moins 6 caractères
-    if (!cleanPassword || cleanPassword.length < 6) {
-      return NextResponse.json({ error: "Le mot de passe doit comporter au moins 6 caractères pour des raisons de sécurité." }, { status: 400 });
+    const passCheck = validatePassword(password, { minLength: 6 });
+    if (!passCheck.valid) {
+      return NextResponse.json({ error: passCheck.error }, { status: 400 });
     }
+
+    const phoneCheck = validatePhoneNumber(phone, { required: false });
+    if (!phoneCheck.valid) {
+      return NextResponse.json({ error: phoneCheck.error }, { status: 400 });
+    }
+
+    const cleanEmail = emailCheck.value;
+    const cleanPassword = passCheck.value;
+    const cleanPhone = phoneCheck.normalized;
 
     // Restriction stricte des rôles autorisés (Impossible d'escalader vers SUPER_ADMIN)
     const allowedRoles: UserRole[] = ["DIRECTOR", "ACCOUNTANT", "ESTABLISHMENT_ADMIN"];

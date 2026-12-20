@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-server";
 import { prisma } from "@/lib/prisma";
 import { getStudentsFromDb, createStudentInDb } from "@/lib/prisma-repo";
+import { validateEmail, validatePhoneNumber } from "@/lib/validators";
 
 export async function GET(request: Request) {
   const user = await getCurrentUser();
@@ -71,6 +72,20 @@ export async function POST(request: Request) {
       );
     }
 
+    const phoneCheck = validatePhoneNumber(parentPhone, { required: true });
+    if (!phoneCheck.valid) {
+      return NextResponse.json({ error: phoneCheck.error }, { status: 400 });
+    }
+
+    let cleanParentEmail: string | undefined = undefined;
+    if (parentEmail && String(parentEmail).trim()) {
+      const emailCheck = validateEmail(parentEmail);
+      if (!emailCheck.valid) {
+        return NextResponse.json({ error: emailCheck.error }, { status: 400 });
+      }
+      cleanParentEmail = emailCheck.value;
+    }
+
     const newStudent = await createStudentInDb({
       tenantId,
       firstName,
@@ -80,8 +95,8 @@ export async function POST(request: Request) {
       birthPlace: birthPlace || "Lomé",
       classId,
       parentName,
-      parentPhone,
-      parentEmail,
+      parentPhone: phoneCheck.normalized,
+      parentEmail: cleanParentEmail,
       address: address || "Lomé, Togo"
     });
 

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-server";
 import { prisma } from "@/lib/prisma";
 import { bulkCreateStudentsInDb } from "@/lib/prisma-repo";
+import { validatePhoneNumber } from "@/lib/validators";
 
 export async function POST(request: Request) {
   try {
@@ -62,6 +63,21 @@ export async function POST(request: Request) {
         { error: "Aucune ligne valide trouvée avec un nom ou prénom." },
         { status: 400 }
       );
+    }
+
+    // Valider les numéros de téléphone renseignés dans le lot
+    for (let i = 0; i < sanitizedStudents.length; i++) {
+      const row = sanitizedStudents[i];
+      if (row.parentPhone) {
+        const phoneCheck = validatePhoneNumber(row.parentPhone, { required: false });
+        if (!phoneCheck.valid) {
+          return NextResponse.json(
+            { error: `Ligne ${i + 1} (${row.lastName} ${row.firstName}) : ${phoneCheck.error}` },
+            { status: 400 }
+          );
+        }
+        row.parentPhone = phoneCheck.normalized;
+      }
     }
 
     const result = await bulkCreateStudentsInDb(tenantId, sanitizedStudents);

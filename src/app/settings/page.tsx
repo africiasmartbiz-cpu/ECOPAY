@@ -15,7 +15,9 @@ import {
   Building2,
   ArrowLeft,
   Save,
-  Palette
+  Palette,
+  Calendar,
+  Plus
 } from "lucide-react";
 import { SessionUser, getRoleBadgeLabel } from "@/lib/auth";
 import { apiFetch, requireSessionUser } from "@/lib/api-client";
@@ -79,6 +81,12 @@ export default function SettingsPage() {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Année scolaire active
+  const [academicYears, setAcademicYears] = useState<{ id: string; name: string; isCurrent: boolean }[]>([]);
+  const [currentAcademicYear, setCurrentAcademicYear] = useState("");
+  const [customYearInput, setCustomYearInput] = useState("");
+  const [yearSwitching, setYearSwitching] = useState(false);
+
   useEffect(() => {
     const load = async () => {
       try {
@@ -102,6 +110,15 @@ export default function SettingsPage() {
               setSchoolCity(est.city || "");
               setSchoolPhone(est.phone || "");
               setLogoUrl(est.logoUrl || null);
+            }
+          }
+
+          const yrRes = await apiFetch("/api/academic-years");
+          if (yrRes.ok) {
+            const yrData = await yrRes.json();
+            setAcademicYears(yrData.academicYears || []);
+            if (yrData.currentYear?.name) {
+              setCurrentAcademicYear(yrData.currentYear.name);
             }
           }
         }
@@ -192,6 +209,35 @@ export default function SettingsPage() {
       setErrorMsg(err?.message || "Erreur technique lors de l'enregistrement.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSwitchAcademicYear = async (yearName: string) => {
+    if (!canEditEstablishment || !yearName.trim()) return;
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setYearSwitching(true);
+
+    try {
+      const res = await apiFetch("/api/academic-years", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: yearName.trim() })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Impossible de changer l'année scolaire.");
+      }
+
+      setAcademicYears(json.academicYears || []);
+      setCurrentAcademicYear(json.currentYear?.name || yearName.trim());
+      setCustomYearInput("");
+      setSuccessMsg(`Année scolaire active changée pour « ${json.currentYear?.name || yearName.trim()} » !`);
+      setTimeout(() => setSuccessMsg(null), 3500);
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Erreur lors du changement d'année scolaire.");
+    } finally {
+      setYearSwitching(false);
     }
   };
 
@@ -453,6 +499,98 @@ export default function SettingsPage() {
                   >
                     <Save className="w-4 h-4" />
                     <span>{saving ? "Enregistrement..." : "Enregistrer les Paramètres"}</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* ================================================================= */}
+          {/* SECTION 3 : ANNÉE SCOLAIRE ACTIVE (ADMIN / DIR UNIQUEMENT)         */}
+          {/* ================================================================= */}
+          {currentUser.tenantId && canEditEstablishment && (
+            <section className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="p-2 bg-sky-50 text-[#0284c7] rounded-xl">
+                    <Calendar className="w-5 h-5" />
+                  </span>
+                  <div>
+                    <h2 className="text-base font-black text-[#14213D]">
+                      Année Scolaire Active
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Basculez d'une année scolaire à une autre ou ouvrez la nouvelle rentrée. Les classes sont reprises automatiquement.
+                    </p>
+                  </div>
+                </div>
+
+                {currentAcademicYear && (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-sky-100 text-[#0284c7] border border-sky-200 text-xs font-black self-start sm:self-auto">
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>Active : {currentAcademicYear}</span>
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-4 text-xs">
+                <div>
+                  <p className="font-bold text-slate-700 mb-2">
+                    Choisir rapidement une année scolaire :
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {Array.from(
+                      new Set([
+                        ...academicYears.map(y => y.name),
+                        "2024-2025",
+                        "2025-2026",
+                        "2026-2027",
+                        "2027-2028"
+                      ])
+                    )
+                      .sort()
+                      .map(yrName => {
+                        const isActive = yrName === currentAcademicYear;
+                        return (
+                          <button
+                            key={yrName}
+                            type="button"
+                            disabled={yearSwitching || isActive}
+                            onClick={() => handleSwitchAcademicYear(yrName)}
+                            className={`px-4 py-2 rounded-xl font-black text-xs border transition-all cursor-pointer disabled:cursor-default ${
+                              isActive
+                                ? "bg-[#0284c7] text-white border-[#0284c7] shadow-md"
+                                : "bg-slate-50 hover:bg-sky-50 text-slate-700 border-slate-200 hover:border-sky-300"
+                            }`}
+                          >
+                            {isActive ? `✓ ${yrName}` : yrName}
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-end gap-3">
+                  <div className="flex-1">
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Ou créer / activer une autre année (format AAAA-AAAA) :
+                    </label>
+                    <input
+                      type="text"
+                      value={customYearInput}
+                      onChange={e => setCustomYearInput(e.target.value)}
+                      placeholder="Ex: 2028-2029"
+                      className="w-full p-2.5 border border-slate-200 rounded-xl font-mono font-bold outline-none focus:ring-2 focus:ring-[#0284c7]"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={yearSwitching || !customYearInput.trim()}
+                    onClick={() => handleSwitchAcademicYear(customYearInput)}
+                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0284c7] hover:bg-[#0369a1] text-white font-black text-xs rounded-xl shadow-md cursor-pointer transition-all disabled:opacity-50"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>{yearSwitching ? "Changement..." : "Activer cette année"}</span>
                   </button>
                 </div>
               </div>

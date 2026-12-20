@@ -54,7 +54,7 @@ const DEFAULT_EMPTY_ROW = (index: number, defaultYear: string = "2024-2025", def
 });
 
 export function ExcelStudentImportSection({ onImportSuccess }: { onImportSuccess?: () => void }) {
-  const [globalYear, setGlobalYear] = useState("2024-2025");
+  const [globalYear, setGlobalYear] = useState("2026-2027");
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [filterClass, setFilterClass] = useState<string>("ALL");
 
@@ -73,18 +73,27 @@ export function ExcelStudentImportSection({ onImportSuccess }: { onImportSuccess
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const fetchClasses = async () => {
+    const fetchInitial = async () => {
       try {
-        const res = await apiFetch("/api/classes");
-        if (res.ok) {
-          const json = await res.json();
+        const [clsRes, yrRes] = await Promise.all([
+          apiFetch("/api/classes"),
+          apiFetch("/api/academic-years")
+        ]);
+        if (clsRes.ok) {
+          const json = await clsRes.json();
           if (json.classes && json.classes.length > 0) {
             setClassesList(json.classes.map((c: any) => c.name));
           }
         }
+        if (yrRes.ok) {
+          const yrJson = await yrRes.json();
+          if (yrJson.currentYear?.name) {
+            setGlobalYear(yrJson.currentYear.name);
+          }
+        }
       } catch (e) {}
     };
-    fetchClasses();
+    fetchInitial();
   }, []);
 
   // 1. Mise à jour d'une cellule

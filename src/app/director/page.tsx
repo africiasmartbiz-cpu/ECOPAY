@@ -25,7 +25,8 @@ import {
   Users,
   ArrowLeft,
   AlertTriangle,
-  Trash2
+  Trash2,
+  Calendar
 } from "lucide-react";
 import { formatXOF } from "@/lib/formatters";
 import { SessionUser } from "@/lib/auth";
@@ -51,6 +52,9 @@ export default function DirectorPage() {
   const [students, setStudents] = useState<any[]>([]);
   const [classes, setClasses] = useState<any[]>([]);
   const [alerts, setAlerts] = useState<any[]>([]);
+  const [academicYears, setAcademicYears] = useState<{ id: string; name: string; isCurrent: boolean }[]>([]);
+  const [currentAcademicYear, setCurrentAcademicYear] = useState("");
+  const [switchingYear, setSwitchingYear] = useState(false);
 
   // Modale Inscription Élève
   const [showAddModal, setShowAddModal] = useState(false);
@@ -76,6 +80,18 @@ export default function DirectorPage() {
       if (!user) return;
 
       setCurrentUser(user);
+
+      // Année scolaire active
+      try {
+        const yrRes = await apiFetch("/api/academic-years");
+        if (yrRes.ok) {
+          const yrData = await yrRes.json();
+          setAcademicYears(yrData.academicYears || []);
+          if (yrData.currentYear?.name) {
+            setCurrentAcademicYear(yrData.currentYear.name);
+          }
+        }
+      } catch (e) {}
 
       // Classes
       try {
@@ -103,6 +119,25 @@ export default function DirectorPage() {
       console.error(err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleChangeAcademicYear = async (yearName: string) => {
+    if (!yearName || yearName === currentAcademicYear) return;
+    try {
+      setSwitchingYear(true);
+      const res = await apiFetch("/api/academic-years", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: yearName })
+      });
+      if (res.ok) {
+        await loadData();
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setSwitchingYear(false);
     }
   };
 
@@ -241,6 +276,35 @@ export default function DirectorPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {currentAcademicYear && (
+                <div className="inline-flex items-center gap-1.5 px-3 py-2 bg-sky-50 border border-sky-200 text-[#0284c7] font-bold text-xs rounded-2xl shadow-sm">
+                  <Calendar className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline">Année :</span>
+                  <select
+                    disabled={switchingYear}
+                    value={currentAcademicYear}
+                    onChange={e => handleChangeAcademicYear(e.target.value)}
+                    aria-label="Changer l'année scolaire"
+                    className="bg-transparent font-black text-[#0284c7] outline-none cursor-pointer"
+                  >
+                    {Array.from(
+                      new Set([
+                        ...academicYears.map(y => y.name),
+                        "2024-2025",
+                        "2025-2026",
+                        "2026-2027",
+                        "2027-2028"
+                      ])
+                    )
+                      .sort()
+                      .map(yr => (
+                        <option key={yr} value={yr}>
+                          {yr}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
               <a
                 href="/api/auth/switch-to-admin"
                 className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-2xl shadow-sm transition-all"

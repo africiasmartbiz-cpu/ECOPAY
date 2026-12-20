@@ -25,26 +25,8 @@ function AuthForms() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<"LOGIN" | "REGISTER">("LOGIN");
 
-  // Liste des établissements disponibles
-  const [establishments, setEstablishments] = useState<any[]>([]);
-  const [selectedEstablishment, setSelectedEstablishment] = useState<string>("OTHER");
-  const [customSchoolName, setCustomSchoolName] = useState<string>("");
-
   useEffect(() => {
     clearClientSession();
-    const fetchEsts = async () => {
-      try {
-        const res = await fetch("/api/establishments");
-        if (res.ok) {
-          const json = await res.json();
-          if (json.establishments && json.establishments.length > 0) {
-            setEstablishments(json.establishments);
-            setSelectedEstablishment(json.establishments[0].id);
-          }
-        }
-      } catch (e) {}
-    };
-    fetchEsts();
   }, []);
 
   // État formulaire de connexion
@@ -73,17 +55,12 @@ function AuthForms() {
     setLoginLoading(true);
 
     try {
-      const selectedEstObj = establishments.find(est => est.id === selectedEstablishment);
-      const estNameToPass = selectedEstablishment === "OTHER" ? customSchoolName.trim() : (selectedEstObj?.name || "");
-
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ 
-          email: loginEmail.trim(), 
-          password: loginPassword,
-          establishmentId: selectedEstablishment,
-          establishmentName: estNameToPass
+        body: JSON.stringify({
+          email: loginEmail.trim(),
+          password: loginPassword
         })
       });
 
@@ -129,7 +106,7 @@ function AuthForms() {
           directorFirstName: directorFirstName.trim() || "Fondateur",
           directorLastName: directorLastName.trim() || "Promoteur",
           city: city.trim() || "Lomé",
-          phone: phone.trim() || "+228 90 12 34 56",
+          phone: phone.trim(),
           email: emailToUse,
           password: passToUse,
           planCode,
@@ -237,58 +214,6 @@ function AuthForms() {
             )}
 
             <form onSubmit={handleLogin} className="space-y-4">
-              {/* Nom de l'établissement scolaire */}
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5 flex items-center justify-between">
-                  <span className="flex items-center gap-1.5">
-                    <Building2 className="w-4 h-4 text-[#5D3CF2]" />
-                    <span>Nom de l'établissement scolaire * :</span>
-                  </span>
-                  <span className="text-[10px] text-slate-400 font-semibold lowercase">sélectionnez ou saisissez</span>
-                </label>
-                {establishments.length > 0 ? (
-                  <div className="space-y-2">
-                    <select
-                      value={selectedEstablishment}
-                      onChange={e => setSelectedEstablishment(e.target.value)}
-                      className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-bold text-slate-800 outline-none focus:bg-white focus:ring-2 focus:ring-[#5D3CF2] cursor-pointer"
-                    >
-                      {establishments.map(est => (
-                        <option key={est.id} value={est.id}>
-                          {est.name} ({est.city || "Togo"})
-                        </option>
-                      ))}
-                      <option value="OTHER">➕ Autre établissement (Saisir un autre nom)...</option>
-                    </select>
-
-                    {selectedEstablishment === "OTHER" && (
-                      <div className="relative animate-in fade-in">
-                        <Building2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-                        <input
-                          type="text"
-                          required
-                          value={customSchoolName}
-                          onChange={e => setCustomSchoolName(e.target.value)}
-                          placeholder="Saisissez le nom officiel de votre école..."
-                          className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-medium text-slate-800 focus:bg-white focus:ring-2 focus:ring-[#5D3CF2] outline-none"
-                        />
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="relative">
-                    <Building2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-                    <input
-                      type="text"
-                      value={customSchoolName}
-                      onChange={e => setCustomSchoolName(e.target.value)}
-                      placeholder="Ex: Complexe Scolaire L'Excellence, Collège Protestant..."
-                      className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:bg-white focus:ring-2 focus:ring-[#5D3CF2] outline-none"
-                    />
-                  </div>
-                )}
-              </div>
-
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
                   Adresse e-mail :

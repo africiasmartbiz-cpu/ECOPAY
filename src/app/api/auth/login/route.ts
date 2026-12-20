@@ -3,21 +3,25 @@ import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
 import { prisma } from "@/lib/prisma";
 import { createSessionToken, COOKIE_NAME, getRedirectUrlForRole, SessionUser, UserRole } from "@/lib/auth";
+import { validateEmail, validatePassword } from "@/lib/validators";
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { email, password, establishmentId, establishmentName } = body;
+    const { email, password } = body;
 
-    const cleanEmail = (email || "").trim().toLowerCase();
-    const cleanPassword = (password || "").trim();
-
-    if (!cleanEmail || !cleanPassword) {
-      return NextResponse.json(
-        { error: "Veuillez renseigner votre email et mot de passe." },
-        { status: 400 }
-      );
+    const emailCheck = validateEmail(email);
+    if (!emailCheck.valid) {
+      return NextResponse.json({ error: emailCheck.error }, { status: 400 });
     }
+
+    const passCheck = validatePassword(password, { isLogin: true });
+    if (!passCheck.valid) {
+      return NextResponse.json({ error: passCheck.error }, { status: 400 });
+    }
+
+    const cleanEmail = emailCheck.value;
+    const cleanPassword = passCheck.value;
 
     // 1. Rechercher d'abord dans Supabase PostgreSQL via Prisma
     let prismaUser: any = null;
