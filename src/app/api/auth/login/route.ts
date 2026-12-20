@@ -139,6 +139,19 @@ export async function POST(request: Request) {
       );
     }
 
+    // Bloquer la connexion tant que l'adresse e-mail n'est pas confirmée
+    if (prismaUser && prismaUser.emailVerified === false && !isSuperAdmin) {
+      return NextResponse.json(
+        {
+          error:
+            "Votre adresse e-mail n'est pas encore confirmée. Ouvrez l'e-mail reçu et cliquez sur « Oui, c'est bien moi » pour activer votre compte.",
+          code: "EMAIL_NOT_VERIFIED",
+          email: cleanEmail
+        },
+        { status: 403 }
+      );
+    }
+
     // La connexion parent est STRICTEMENT réservée au numéro WhatsApp avec l'élève
     if (user.role === "PARENT") {
       return NextResponse.json(

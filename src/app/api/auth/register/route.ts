@@ -5,6 +5,12 @@ import { prisma } from "@/lib/prisma";
 import { createSessionToken, COOKIE_NAME, SessionUser } from "@/lib/auth";
 import { validatePassword, validatePhoneNumber } from "@/lib/validators";
 import { verifyEmailServerSide } from "@/lib/email-verify";
+import {
+  generateEmailVerificationToken,
+  isEmailServiceConfigured,
+  resolveAppBaseUrl,
+  sendAccountConfirmationEmail
+} from "@/lib/email-service";
 
 function getCurrentSchoolYearBounds() {
   const now = new Date();
@@ -51,6 +57,17 @@ export async function POST(request: Request) {
     const cleanEmail = emailCheck.value;
     const cleanPassword = passCheck.value;
 
+    // Exiger un service d'envoi d'e-mail opérationnel avant de créer le compte
+    if (!isEmailServiceConfigured()) {
+      return NextResponse.json(
+        {
+          error:
+            "Le service d'envoi d'e-mails de confirmation (Resend) n'est pas encore configuré sur le serveur. Contactez l'administrateur pour activer RESEND_API_KEY."
+        },
+        { status: 503 }
+      );
+    }
+
     // Gestion intelligente du nom et prénom
     if (fullName && !directorLastName) {
       const parts = fullName.trim().split(" ");
@@ -68,9 +85,14 @@ export async function POST(request: Request) {
     // Hachage sécurisé du mot de passe avec bcrypt
     const hashedPassword = await bcrypt.hash(cleanPassword, 10);
 
+    // Génération du jeton unique de confirmation e-mail (stocké haché en SHA-256)
+    const { rawToken, tokenHash, expiresAt } = generateEmailVerificationToken();
+
     let establishmentId = `tenant-${Date.now()}`;
     let establishmentCode = `${cleanSchoolName.substring(0, 3).toUpperCase().replace(/[^A-Z]/g, "SCH") || "SCH"}-${Math.floor(100 + Math.random() * 900)}`;
     let userId = `user-${Date.now()}`;
+    let createdEstablishment = false;
+    let createdUser = false;
 
     // Persistance garantie dans Supabase PostgreSQL via Prisma
     try {
@@ -81,6 +103,17 @@ export async function POST(request: Request) {
       });
 
       if (existingUser) {
+        if (existingUser.emailVerified === false) {
+          return NextResponse.json(
+            {
+              error:
+                "Un compte avec cette adresse e-mail attend déjà votre confirmation. Vérifiez votre boîte mail ou demandez un nouvel envoi depuis la page de connexion.",
+              code: "EMAIL_NOT_VERIFIED",
+              email: cleanEmail
+            },
+            { status: 409 }
+          );
+        }
         return NextResponse.json(
           { error: "Un compte existe déjà avec cette adresse e-mail. Veuillez utiliser l'onglet « Connexion »." },
           { status: 409 }
@@ -108,12 +141,13 @@ export async function POST(request: Request) {
             timezone: "Africa/Lome"
           }
         });
+        createdEstablishment = true;
       }
 
       establishmentId = newEst.id;
       establishmentCode = newEst.code;
 
-      // 3. Créer l'utilisateur rattaché
+      // 3. Créer l'utilisateur rattaché en attente de confirmation e-mail
       const newUser = await prisma.user.create({
         data: {
           email: cleanEmail,
@@ -122,11 +156,16 @@ export async function POST(request: Request) {
           phone: cleanPhone || "+228 90 12 34 56",
           role: assignedRole,
           tenantId: newEst.id,
-          isActive: true
+          isActive: true,
+          emailVerified: false,
+          emailVerifiedAt: null,
+          emailVerificationTokenHash: tokenHash,
+          emailVerificationExpiresAt: expiresAt
         }
       });
 
       userId = newUser.id;
+      createdUser = true;
 
       // 4. Créer l'année académique courante puis les classes par défaut
       try {
@@ -161,83 +200,44 @@ export async function POST(request: Request) {
       );
     }
 
-    // Synchronisation directe dans le store mémoire pour disponibilité immédiate
-    const memEst = db.getEstablishment(establishmentId);
-    if (!memEst) {
-      db.establishments.push({
-        id: establishmentId,
-        code: establishmentCode,
-        name: cleanSchoolName,
-        address: "Quartier Administratif",
-        city: cleanCity,
-        country: "Togo",
-        phone: cleanPhone || "+228 90 12 34 56",
-        email: cleanEmail,
-        directorName: `${cleanFirstName} ${cleanLastName}`,
-        status: "ACTIVE",
-        currency: "XOF",
-        timezone: "Africa/Lome",
-        createdAt: new Date().toISOString()
-      });
-    } else {
-      if (cleanPhone) memEst.phone = cleanPhone;
-    }
+    // 5. Envoyer l'e-mail de confirmation via Resend
+    const baseUrl = resolveAppBaseUrl(request);
+    const confirmUrl = `${baseUrl}/verify-email?token=${encodeURIComponent(rawToken)}`;
+    const denyUrl = `${baseUrl}/verify-email?token=${encodeURIComponent(rawToken)}&action=deny`;
 
-    const memUser = db.getUserByEmail(cleanEmail);
-    if (!memUser) {
-      db.users.push({
-        id: userId,
-        tenantId: establishmentId,
-        email: cleanEmail,
-        passwordHash: hashedPassword,
-        fullName: `${cleanFirstName} ${cleanLastName}`,
-        phone: cleanPhone || undefined,
-        role: assignedRole,
-        isActive: true,
-        createdAt: new Date().toISOString()
-      });
-    } else {
-      memUser.passwordHash = hashedPassword;
-      memUser.tenantId = establishmentId;
-      if (cleanPhone) memUser.phone = cleanPhone;
-    }
-
-    const sessionUser: SessionUser = {
-      id: userId,
-      email: cleanEmail,
+    const mailResult = await sendAccountConfirmationEmail({
+      to: cleanEmail,
       fullName: `${cleanFirstName} ${cleanLastName}`,
-      role: assignedRole,
-      tenantId: establishmentId,
-      establishmentName: cleanSchoolName,
-      establishmentCode: establishmentCode
-    };
+      schoolName: cleanSchoolName,
+      confirmUrl,
+      denyUrl
+    });
 
-    const token = await createSessionToken(sessionUser);
-    const redirectUrl = assignedRole === "DIRECTOR" ? "/director" : "/admin";
+    if (!mailResult.ok) {
+      // Annuler la création en base pour ne pas laisser de compte bloqué sans e-mail envoyé
+      try {
+        if (createdUser) {
+          await prisma.user.delete({ where: { id: userId } });
+        }
+        if (createdEstablishment) {
+          await prisma.establishment.delete({ where: { id: establishmentId } });
+        }
+      } catch (cleanupErr) {
+        console.error("Rollback failed after email send error:", cleanupErr);
+      }
 
-    const response = NextResponse.json({
+      return NextResponse.json(
+        { error: mailResult.error || "Impossible d'envoyer l'e-mail de confirmation." },
+        { status: 502 }
+      );
+    }
+
+    return NextResponse.json({
       success: true,
-      user: sessionUser,
-      establishment: {
-        id: establishmentId,
-        code: establishmentCode,
-        name: cleanSchoolName,
-        phone: cleanPhone || "+228 90 12 34 56"
-      },
-      redirectUrl
+      requiresEmailVerification: true,
+      email: cleanEmail,
+      message: `Un e-mail de confirmation vient d'être envoyé à ${cleanEmail}. Cliquez sur « Oui, c'est bien moi » dans ce message pour activer votre compte.`
     });
-
-    // Session Cookie pure : n'a PAS de maxAge de 7 jours, expire à la fermeture du navigateur/application
-    response.cookies.set({
-      name: COOKIE_NAME,
-      value: token,
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/"
-    });
-
-    return response;
   } catch (error: any) {
     console.error("Registration error:", error);
     return NextResponse.json(

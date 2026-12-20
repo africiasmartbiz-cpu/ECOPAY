@@ -170,7 +170,9 @@ export async function POST(request: Request) {
             phone: cleanPhone || null,
             role,
             tenantId,
-            isActive: true
+            isActive: true,
+            emailVerified: true,
+            emailVerifiedAt: new Date()
           }
         });
         createdUser = newUser;

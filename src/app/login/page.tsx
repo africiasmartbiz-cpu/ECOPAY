@@ -47,11 +47,36 @@ function AuthForms() {
   const [planCode, setPlanCode] = useState<"MONTHLY" | "YEARLY">("MONTHLY");
   const [regLoading, setRegLoading] = useState(false);
   const [regError, setRegError] = useState<string | null>(null);
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
+  const [verificationSentEmail, setVerificationSentEmail] = useState<string | null>(null);
+  const [resendLoading, setResendLoading] = useState(false);
+  const [resendMessage, setResendMessage] = useState<string | null>(null);
+
+  const handleResendVerification = async (targetEmail: string) => {
+    if (!targetEmail) return;
+    setResendLoading(true);
+    setResendMessage(null);
+    try {
+      const res = await fetch("/api/auth/resend-verification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: targetEmail })
+      });
+      const data = await res.json();
+      setResendMessage(data.message || data.error || "E-mail renvoyé.");
+    } catch {
+      setResendMessage("Erreur réseau lors du renvoi de l'e-mail.");
+    } finally {
+      setResendLoading(false);
+    }
+  };
 
   // Soumission Connexion
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
+    setUnverifiedEmail(null);
+    setResendMessage(null);
     setLoginLoading(true);
 
     try {
@@ -68,6 +93,9 @@ function AuthForms() {
 
       if (!res.ok || !data.success) {
         setLoginError(data.error || "Adresse email ou mot de passe incorrect.");
+        if (data.code === "EMAIL_NOT_VERIFIED") {
+          setUnverifiedEmail(data.email || loginEmail.trim());
+        }
         setLoginLoading(false);
         return;
       }
@@ -119,6 +147,16 @@ function AuthForms() {
 
       if (!res.ok || !data.success) {
         setRegError(data.error || "Erreur lors de la création de l'établissement.");
+        if (data.code === "EMAIL_NOT_VERIFIED") {
+          setUnverifiedEmail(data.email || emailToUse);
+        }
+        setRegLoading(false);
+        return;
+      }
+
+      if (data.requiresEmailVerification) {
+        setVerificationSentEmail(data.email || emailToUse);
+        setResendMessage(null);
         setRegLoading(false);
         return;
       }
@@ -207,9 +245,26 @@ function AuthForms() {
         {activeTab === "LOGIN" && (
           <div>
             {loginError && (
-              <div className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-700 font-semibold flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0"></span>
-                <span>{loginError}</span>
+              <div className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-700 font-semibold space-y-2">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0"></span>
+                  <span>{loginError}</span>
+                </div>
+                {unverifiedEmail && (
+                  <div className="pt-1 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={resendLoading}
+                      onClick={() => handleResendVerification(unverifiedEmail)}
+                      className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      {resendLoading ? "Envoi..." : "Renvoyer l'e-mail de confirmation"}
+                    </button>
+                    {resendMessage && (
+                      <span className="text-[11px] text-emerald-700 font-semibold">{resendMessage}</span>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -280,7 +335,43 @@ function AuthForms() {
         {/* ============================================================== */}
         {/* ONGLET 2 : FORMULAIRE D'INSCRIPTION D'UN ÉTABLISSEMENT         */}
         {/* ============================================================== */}
-        {activeTab === "REGISTER" && (
+        {activeTab === "REGISTER" && verificationSentEmail && (
+          <div className="text-center py-4 space-y-4">
+            <div className="w-16 h-16 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-9 h-9" />
+            </div>
+            <h3 className="text-xl font-black text-[#1E143E]">Vérifiez votre boîte e-mail</h3>
+            <p className="text-xs text-slate-600 leading-relaxed max-w-md mx-auto">
+              Nous venons d'envoyer un message de confirmation à <strong>{verificationSentEmail}</strong>. Ouvrez cet e-mail (vérifiez aussi les spams) et cliquez sur <strong>« Oui, c'est bien moi »</strong> pour activer votre compte.
+            </p>
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={resendLoading}
+                onClick={() => handleResendVerification(verificationSentEmail)}
+                className="px-4 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs cursor-pointer disabled:opacity-50"
+              >
+                {resendLoading ? "Renvoi en cours..." : "Renvoyer l'e-mail"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setVerificationSentEmail(null);
+                  setActiveTab("LOGIN");
+                  setLoginEmail(verificationSentEmail);
+                }}
+                className="px-5 py-2.5 rounded-xl bg-[#5D3CF2] hover:bg-[#4E2DE3] text-white font-bold text-xs cursor-pointer"
+              >
+                Aller à la connexion
+              </button>
+            </div>
+            {resendMessage && (
+              <p className="text-[11px] font-semibold text-emerald-700">{resendMessage}</p>
+            )}
+          </div>
+        )}
+
+        {activeTab === "REGISTER" && !verificationSentEmail && (
           <div>
             <div className="mb-5 p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-100 text-xs text-indigo-950 leading-relaxed">
               🏢 <strong>Création du Compte Établissement (Promoteur / Fondateur) :</strong>
@@ -290,9 +381,26 @@ function AuthForms() {
             </div>
 
             {regError && (
-              <div className="mb-4 p-3.5 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-700 font-semibold flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0"></span>
-                <span>{regError}</span>
+              <div className="mb-4 p-3.5 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-700 font-semibold space-y-2">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0"></span>
+                  <span>{regError}</span>
+                </div>
+                {unverifiedEmail && (
+                  <div className="pt-1 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={resendLoading}
+                      onClick={() => handleResendVerification(unverifiedEmail)}
+                      className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      {resendLoading ? "Envoi..." : "Renvoyer l'e-mail de confirmation"}
+                    </button>
+                    {resendMessage && (
+                      <span className="text-[11px] text-emerald-700 font-semibold">{resendMessage}</span>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
