@@ -62,7 +62,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "Le service d'envoi d'e-mails de confirmation (Resend) n'est pas encore configuré sur le serveur. Contactez l'administrateur pour activer RESEND_API_KEY."
+            "Le service d'envoi d'e-mails de confirmation n'est pas encore configuré sur le serveur. Contactez l'administrateur pour activer SMTP Gmail ou Resend."
         },
         { status: 503 }
       );

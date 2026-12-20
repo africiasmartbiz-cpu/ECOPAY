@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import nodemailer from "nodemailer";
 
 const RESEND_API_ENDPOINT = "https://api.resend.com/emails";
 const VERIFICATION_TTL_HOURS = 24;
@@ -12,8 +13,38 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
-export function isEmailServiceConfigured(): boolean {
+function getSmtpConfig() {
+  const user = (process.env.SMTP_USER || "").trim();
+  // Strip spaces in Google 16-char App Passwords (e.g. "abcd efgh ijkl mnop")
+  const pass = (process.env.SMTP_PASS || "").replace(/\s+/g, "").trim();
+  const host = (process.env.SMTP_HOST || "smtp.gmail.com").trim();
+  const port = Number(process.env.SMTP_PORT || 465);
+  const secure =
+    process.env.SMTP_SECURE !== undefined
+      ? process.env.SMTP_SECURE === "true"
+      : port === 465;
+  const from = (process.env.SMTP_FROM || "").trim() || (user ? `ECO & FRAIS <${user}>` : "");
+
+  return { user, pass, host, port, secure, from };
+}
+
+export function isSmtpConfigured(): boolean {
+  const { user, pass } = getSmtpConfig();
+  return Boolean(user && pass);
+}
+
+export function isResendConfigured(): boolean {
   return Boolean(process.env.RESEND_API_KEY && process.env.RESEND_API_KEY.trim().length > 0);
+}
+
+export function isEmailServiceConfigured(): boolean {
+  return isSmtpConfigured() || isResendConfigured();
+}
+
+export function getActiveEmailProvider(): "smtp" | "resend" | "none" {
+  if (isSmtpConfigured()) return "smtp";
+  if (isResendConfigured()) return "resend";
+  return "none";
 }
 
 export function hashEmailVerificationToken(rawToken: string): string {
@@ -51,30 +82,18 @@ export function resolveAppBaseUrl(request?: Request): string {
 
 export interface SendConfirmationEmailResult {
   ok: boolean;
+  provider?: "smtp" | "resend";
   messageId?: string;
   error?: string;
   isSandboxRestriction?: boolean;
 }
 
-export async function sendAccountConfirmationEmail(params: {
-  to: string;
+function buildConfirmationEmailContent(params: {
   fullName: string;
   schoolName: string;
   confirmUrl: string;
   denyUrl: string;
-}): Promise<SendConfirmationEmailResult> {
-  const apiKey = (process.env.RESEND_API_KEY || "").trim();
-  if (!apiKey) {
-    return {
-      ok: false,
-      error:
-        "Le service d'envoi d'e-mails (Resend) n'est pas encore configuré sur le serveur. Contactez l'administrateur."
-    };
-  }
-
-  const fromEmail =
-    (process.env.RESEND_FROM_EMAIL || "").trim() || "ECO & FRAIS <onboarding@resend.dev>";
-
+}) {
   const safeName = escapeHtml(params.fullName || "Promoteur");
   const safeSchool = escapeHtml(params.schoolName || "votre établissement");
   const safeConfirmUrl = escapeHtml(params.confirmUrl);
@@ -82,7 +101,7 @@ export async function sendAccountConfirmationEmail(params: {
 
   const subject = `Confirmez la création de votre compte ECO & FRAIS — ${params.schoolName}`;
 
-  const textBody = [
+  const text = [
     `Bonjour ${params.fullName},`,
     "",
     `Une demande de création de compte établissement pour « ${params.schoolName} » vient d'être effectuée sur ECO & FRAIS avec cette adresse e-mail.`,
@@ -98,7 +117,7 @@ export async function sendAccountConfirmationEmail(params: {
     "— L'équipe ECO & FRAIS (Eco~frais)"
   ].join("\n");
 
-  const htmlBody = `<!DOCTYPE html>
+  const html = `<!DOCTYPE html>
 <html lang="fr">
   <head>
     <meta charset="UTF-8" />
@@ -159,6 +178,60 @@ export async function sendAccountConfirmationEmail(params: {
   </body>
 </html>`;
 
+  return { subject, text, html };
+}
+
+async function sendViaSmtp(
+  to: string,
+  subject: string,
+  html: string,
+  text: string
+): Promise<SendConfirmationEmailResult> {
+  const { user, pass, host, port, secure, from } = getSmtpConfig();
+
+  try {
+    const transporter = nodemailer.createTransport({
+      host,
+      port,
+      secure,
+      auth: { user, pass },
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000
+    });
+
+    const info = await transporter.sendMail({
+      from,
+      to,
+      subject,
+      html,
+      text
+    });
+
+    return { ok: true, provider: "smtp", messageId: info?.messageId };
+  } catch (err: any) {
+    console.error("[email-service] SMTP error:", err?.code, err?.responseCode, err?.message);
+    const isAuthError = err?.code === "EAUTH" || err?.responseCode === 535;
+    return {
+      ok: false,
+      provider: "smtp",
+      error: isAuthError
+        ? "Échec d'authentification SMTP Gmail. Vérifiez SMTP_USER et le mot de passe d'application Google (16 caractères) dans la configuration serveur."
+        : `Impossible d'envoyer l'e-mail de confirmation via SMTP (${err?.code || err?.message || "erreur réseau"}).`
+    };
+  }
+}
+
+async function sendViaResend(
+  to: string,
+  subject: string,
+  html: string,
+  text: string
+): Promise<SendConfirmationEmailResult> {
+  const apiKey = (process.env.RESEND_API_KEY || "").trim();
+  const fromEmail =
+    (process.env.RESEND_FROM_EMAIL || "").trim() || "ECO & FRAIS <onboarding@resend.dev>";
+
   try {
     const response = await fetch(RESEND_API_ENDPOINT, {
       method: "POST",
@@ -168,10 +241,10 @@ export async function sendAccountConfirmationEmail(params: {
       },
       body: JSON.stringify({
         from: fromEmail,
-        to: [params.to],
+        to: [to],
         subject,
-        html: htmlBody,
-        text: textBody
+        html,
+        text
       })
     });
 
@@ -188,19 +261,46 @@ export async function sendAccountConfirmationEmail(params: {
 
       return {
         ok: false,
+        provider: "resend",
         isSandboxRestriction,
         error: isSandboxRestriction
-          ? "En mode test Resend (sans domaine vérifié), les e-mails ne peuvent être envoyés qu'à l'adresse propriétaire du compte Resend. Vérifiez un domaine dans Resend et configurez RESEND_FROM_EMAIL."
+          ? "En mode test Resend (sans domaine vérifié), les e-mails ne peuvent être envoyés qu'à l'adresse propriétaire du compte Resend. Configurez SMTP Gmail ou vérifiez un domaine dans Resend."
           : `Impossible d'envoyer l'e-mail de confirmation (${apiMsg}).`
       };
     }
 
-    return { ok: true, messageId: data?.id };
+    return { ok: true, provider: "resend", messageId: data?.id };
   } catch (err: any) {
-    console.error("[email-service] Fetch failed:", err);
+    console.error("[email-service] Resend fetch failed:", err);
     return {
       ok: false,
+      provider: "resend",
       error: "Erreur réseau lors de l'envoi de l'e-mail de confirmation."
     };
   }
+}
+
+export async function sendAccountConfirmationEmail(params: {
+  to: string;
+  fullName: string;
+  schoolName: string;
+  confirmUrl: string;
+  denyUrl: string;
+}): Promise<SendConfirmationEmailResult> {
+  const { subject, html, text } = buildConfirmationEmailContent(params);
+
+  // Priorité à SMTP Gmail (gratuit, sans nom de domaine requis)
+  if (isSmtpConfigured()) {
+    return await sendViaSmtp(params.to, subject, html, text);
+  }
+
+  if (isResendConfigured()) {
+    return await sendViaResend(params.to, subject, html, text);
+  }
+
+  return {
+    ok: false,
+    error:
+      "Le service d'envoi d'e-mails de confirmation n'est pas encore configuré sur le serveur (SMTP Gmail ou Resend)."
+  };
 }

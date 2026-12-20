@@ -23,7 +23,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "Le service d'envoi d'e-mails de confirmation (Resend) n'est pas encore configuré sur le serveur."
+            "Le service d'envoi d'e-mails de confirmation n'est pas encore configuré sur le serveur (SMTP Gmail ou Resend)."
         },
         { status: 503 }
       );
