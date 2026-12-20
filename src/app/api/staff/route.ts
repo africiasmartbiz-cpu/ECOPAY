@@ -4,7 +4,8 @@ import { getCurrentUser } from "@/lib/auth-server";
 import { db } from "@/lib/db";
 import { prisma } from "@/lib/prisma";
 import { UserRole } from "@/lib/auth";
-import { validateEmail, validatePassword, validatePhoneNumber } from "@/lib/validators";
+import { validatePassword, validatePhoneNumber } from "@/lib/validators";
+import { verifyEmailServerSide } from "@/lib/email-verify";
 
 export async function GET(request: Request) {
   try {
@@ -99,7 +100,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Veuillez renseigner le nom complet du collaborateur." }, { status: 400 });
     }
 
-    const emailCheck = validateEmail(email);
+    const emailCheck = await verifyEmailServerSide(email);
     if (!emailCheck.valid) {
       return NextResponse.json({ error: emailCheck.error }, { status: 400 });
     }

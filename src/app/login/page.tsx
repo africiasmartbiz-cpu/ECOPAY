@@ -397,7 +397,7 @@ function AuthForms() {
                   />
                 </div>
                 <p className="text-[10px] text-slate-400 mt-1">
-                  Cet email servira d'accès administrateur maître pour configurer vos équipes et profils.
+                  Utilisez une vraie adresse e-mail active (vérifiée côté serveur : les adresses fictives, jetables ou sans domaine mail actif sont refusées).
                 </p>
               </div>
 

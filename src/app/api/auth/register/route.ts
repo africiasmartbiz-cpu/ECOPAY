@@ -3,7 +3,8 @@ import bcrypt from "bcryptjs";
 import { db } from "@/lib/db";
 import { prisma } from "@/lib/prisma";
 import { createSessionToken, COOKIE_NAME, SessionUser } from "@/lib/auth";
-import { validateEmail, validatePassword, validatePhoneNumber } from "@/lib/validators";
+import { validatePassword, validatePhoneNumber } from "@/lib/validators";
+import { verifyEmailServerSide } from "@/lib/email-verify";
 
 function getCurrentSchoolYearBounds() {
   const now = new Date();
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
       role 
     } = body;
 
-    const emailCheck = validateEmail(email);
+    const emailCheck = await verifyEmailServerSide(email);
     if (!emailCheck.valid) {
       return NextResponse.json({ error: emailCheck.error }, { status: 400 });
     }

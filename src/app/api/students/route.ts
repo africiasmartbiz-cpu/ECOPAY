@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth-server";
 import { prisma } from "@/lib/prisma";
 import { getStudentsFromDb, createStudentInDb } from "@/lib/prisma-repo";
-import { validateEmail, validatePhoneNumber } from "@/lib/validators";
+import { validatePhoneNumber } from "@/lib/validators";
+import { verifyEmailServerSide } from "@/lib/email-verify";
 
 export async function GET(request: Request) {
   const user = await getCurrentUser();
@@ -79,7 +80,7 @@ export async function POST(request: Request) {
 
     let cleanParentEmail: string | undefined = undefined;
     if (parentEmail && String(parentEmail).trim()) {
-      const emailCheck = validateEmail(parentEmail);
+      const emailCheck = await verifyEmailServerSide(parentEmail);
       if (!emailCheck.valid) {
         return NextResponse.json({ error: emailCheck.error }, { status: 400 });
       }
