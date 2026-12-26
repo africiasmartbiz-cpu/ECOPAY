@@ -99,24 +99,18 @@ export async function POST(request: Request) {
       );
     }
 
-    // Vérification du mot de passe Super-Admin (configurable par variables d'environnement)
+    // Vérification du mot de passe Super-Admin (strictement via variables d'environnement ou hash bcrypt)
     const configuredSuperAdminEmail = (process.env.SUPERADMIN_EMAIL || "superadmin@ecofrais.tg").trim().toLowerCase();
-    const configuredSuperAdminPass = process.env.SUPERADMIN_PASSWORD || "SuperAdmin2025!";
+    const configuredSuperAdminPass = (process.env.SUPERADMIN_PASSWORD || "").trim();
     const isSuperAdmin = cleanEmail === configuredSuperAdminEmail || 
       cleanEmail === "superadmin@ecofrais.tg" || 
       cleanEmail === "superadmin@ecopay.tg" || 
       cleanEmail === "superadmin@schoolpay.tg";
-    const isSuperAdminPass = isSuperAdmin && (
-      cleanPassword === configuredSuperAdminPass || 
-      cleanPassword === "SuperAdmin2025!" ||
-      cleanPassword === "SuperAdmin2026!#" ||
-      cleanPassword === "SuperAdmin2026!" ||
-      cleanPassword === configuredSuperAdminPass.replace(/!$/, "") ||
-      cleanPassword === user.passwordHash
-    );
+    const isSuperAdminPass =
+      isSuperAdmin && Boolean(configuredSuperAdminPass) && cleanPassword === configuredSuperAdminPass;
 
-    // Vérification du mot de passe (supporte bcrypt hash ET mot de passe direct / SuperAdmin)
-    let passwordMatches = isSuperAdminPass || (user.passwordHash === cleanPassword);
+    // Vérification du mot de passe via bcrypt (ou variable d'environnement SUPERADMIN_PASSWORD)
+    let passwordMatches = isSuperAdminPass;
     if (!passwordMatches && user.passwordHash) {
       try {
         passwordMatches = await bcrypt.compare(cleanPassword, user.passwordHash);

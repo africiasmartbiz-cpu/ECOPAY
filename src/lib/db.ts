@@ -280,9 +280,9 @@ class DatabaseStore {
       }
     ];
 
-    // 2. Compte Super-Administrateur initial (Configurable par variables d'environnement)
+    // 2. Compte Super-Administrateur initial (strictement configurable par variables d'environnement)
     const superAdminEmail = (process.env.SUPERADMIN_EMAIL || "superadmin@ecofrais.tg").trim().toLowerCase();
-    const superAdminPassword = process.env.SUPERADMIN_PASSWORD || "SuperAdmin2025!";
+    const superAdminPassword = process.env.SUPERADMIN_PASSWORD || "";
 
     this.users = [
       {
